@@ -26,3 +26,6 @@ SUPABASE_URL = "https://xllmacobisbbmyggbkwo.supabase.co"
 ALLOWED_ORIGINS = "https://reptilio.fun,https://www.reptilio.fun,http://localhost:8080,http://127.0.0.1:4173"
 # Local testing only: accept tokens like "dev:alice:3" without Supabase. NEVER "true" in production.
 DEV_AUTH = "false"
+
+# Lets Cloudflare build a preview copy for each pull request (`wrangler preview`).
+[previews]
