@@ -11,10 +11,17 @@ export type SeatView = {
   connected: boolean;
   voice: boolean;
   won_before: boolean;
+  /** gecko colour: green | pink | gold | blue */
+  skin: string;
 };
 
+export const RUSH_SKINS = ["green", "pink", "gold", "blue"] as const;
+export type RushSkin = (typeof RUSH_SKINS)[number];
+export const cleanSkin = (s: unknown, fallback: RushSkin): RushSkin => (RUSH_SKINS as readonly string[]).includes(String(s)) ? (s as RushSkin) : fallback;
+
 export type ClientMsg =
-  | { t: "hello"; token: string }
+  | { t: "hello"; token: string; skin?: string }
+  | { t: "skin"; skin: string }
   | { t: "ready"; v: boolean }
   | { t: "in"; s: number; b: number; jp: number }
   | { t: "sig"; d: unknown }

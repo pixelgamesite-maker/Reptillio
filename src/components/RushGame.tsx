@@ -1,41 +1,57 @@
 import { useEffect, useRef } from "react";
 import { STAGES, type Stage } from "../../shared/rush/stage";
 import { DT, PHYS, TILE, currentExit, pulseIn, spikeAt, type World } from "../../shared/rush/sim";
-import type { RushClient } from "../lib/rush";
+import type { GameClient } from "../lib/practice";
 import { geckoSvg, poseOpts, type GeckoPose, type Skin } from "../art/gecko";
 
-const SKINS: Skin[] = ["green", "pink"];
 
 /**
  * Canvas renderer + local input for Reptile Rush. Runs a fixed 60 Hz
  * prediction step and draws at the display's refresh rate.
  */
-export function RushGame({ client, names, levels, onFrame }: {
-  client: RushClient;
+export function RushGame({ client, names, levels, skins = ["green", "pink"], onFrame }: {
+  client: GameClient;
   names: [string, string];
   /** each player's evolution level — their gecko wears that outfit in the game */
   levels: [number, number];
+  /** each player's gecko colour */
+  skins?: [Skin, Skin];
   onFrame?: (w: World) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cam = useRef({ x: 0, y: 0, init: false, stage: 0 });
 
-  // Keyboard
+  // Keyboard. Online: WASD or arrows drive your gecko. Practice: WASD = left gecko, arrows = right gecko.
   useEffect(() => {
     const keys = new Set<string>();
-    const apply = () =>
+    const local = !!client.local;
+    const sets = [
+      { left: ["KeyA"], right: ["KeyD"], jump: ["KeyW", "Space"], anchor: ["KeyS", "ShiftLeft"] },
+      { left: ["ArrowLeft"], right: ["ArrowRight"], jump: ["ArrowUp", "Enter"], anchor: ["ArrowDown", "ShiftRight"] },
+    ];
+    const any = (codes: string[]) => codes.some((c) => keys.has(c));
+    const apply = () => {
+      if (local) {
+        sets.forEach((k, i) =>
+          client.setInputFor!(i as 0 | 1, { left: any(k.left), right: any(k.right), anchor: any(k.anchor), jump: any(k.jump) })
+        );
+        return;
+      }
       client.setInput({
-        left: keys.has("ArrowLeft") || keys.has("KeyA"),
-        right: keys.has("ArrowRight") || keys.has("KeyD"),
-        anchor: keys.has("ArrowDown") || keys.has("KeyS") || keys.has("ShiftLeft") || keys.has("ShiftRight"),
-        jump: keys.has("ArrowUp") || keys.has("KeyW") || keys.has("Space"),
+        left: any([...sets[0].left, ...sets[1].left]),
+        right: any([...sets[0].right, ...sets[1].right]),
+        anchor: any([...sets[0].anchor, ...sets[1].anchor]),
+        jump: any(["KeyW", "Space", "ArrowUp"]),
       });
-    const isJump = (c: string) => c === "ArrowUp" || c === "KeyW" || c === "Space";
+    };
     const down = (e: KeyboardEvent) => {
-      if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space"].includes(e.code)) e.preventDefault();
+      if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space", "Tab"].includes(e.code)) e.preventDefault();
       if (e.repeat) return;
       keys.add(e.code);
-      if (isJump(e.code)) client.pressJump();
+      if (local) {
+        if (e.code === "KeyQ" || e.code === "Tab") client.swap?.();
+        sets.forEach((k, i) => k.jump.includes(e.code) && client.pressJumpFor!(i as 0 | 1));
+      } else if (e.code === "ArrowUp" || e.code === "KeyW" || e.code === "Space") client.pressJump();
       apply();
     };
     const up = (e: KeyboardEvent) => {
@@ -64,7 +80,9 @@ export function RushGame({ client, names, levels, onFrame }: {
     let last = performance.now();
     let acc = 0;
     const tiles = new Map<number, Tiles>();
-    const sprites = [loadSprites(levels[0], SKINS[0]), loadSprites(levels[1], SKINS[1])];
+    // two players can't share a colour in-game: the second one switches
+    const s1 = skins[1] === skins[0] ? (skins[0] === "pink" ? "green" : "pink") : skins[1];
+    const sprites = [loadSprites(levels[0], skins[0]), loadSprites(levels[1], s1)];
 
     const frame = (now: number) => {
       acc += Math.min(100, now - last);
@@ -83,7 +101,7 @@ export function RushGame({ client, names, levels, onFrame }: {
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [client, names, levels, onFrame]);
+  }, [client, names, levels, skins, onFrame]);
 
   return (
     <div className="rush-stage">
@@ -93,7 +111,7 @@ export function RushGame({ client, names, levels, onFrame }: {
   );
 }
 
-function TouchControls({ client }: { client: RushClient }) {
+function TouchControls({ client }: { client: GameClient }) {
   const held = useRef({ left: false, right: false, jump: false, anchor: false });
   const bind = (key: "left" | "right" | "jump" | "anchor") => ({
     onPointerDown: (e: React.PointerEvent) => {
@@ -123,6 +141,9 @@ function TouchControls({ client }: { client: RushClient }) {
         <button className="tbtn" {...bind("right")}>▶</button>
       </div>
       <div className="touch-right">
+        {client.local && (
+          <button className="tbtn tbtn-swap" onPointerDown={(e) => { e.preventDefault(); client.swap?.(); }}>SWAP</button>
+        )}
         <button className="tbtn tbtn-anchor" {...bind("anchor")}>ANCHOR</button>
         <button className="tbtn tbtn-jump" {...bind("jump")}>JUMP</button>
       </div>
@@ -150,6 +171,79 @@ const THEMES: Theme[] = [
 const theme = (stage: number) => THEMES[stage % THEMES.length];
 
 type Tiles = HTMLCanvasElement;
+
+/** Sky, drifting clouds and far hills (parallax). */
+function drawSky(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, scale: number, viewW: number, viewH: number, th: Theme, camX: number, t: number) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const sky = ctx.createLinearGradient(0, 0, 0, canvas.height);
+  sky.addColorStop(0, th.sky);
+  sky.addColorStop(1, th.sky2);
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.save();
+  ctx.scale(scale, scale);
+  ctx.fillStyle = th.cloud;
+  ctx.globalAlpha = 0.75;
+  for (let i = 0; i < 8; i++) {
+    const span = viewW + 400;
+    const x = ((i * 420 - camX * 0.15 + t * 6) % span + span) % span - 200;
+    const y = 40 + ((i * 53) % 110);
+    ctx.beginPath();
+    ctx.ellipse(x, y, 54, 18, 0, 0, Math.PI * 2);
+    ctx.ellipse(x + 30, y - 12, 34, 18, 0, 0, Math.PI * 2);
+    ctx.ellipse(x - 26, y - 6, 26, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = th.far;
+  ctx.beginPath();
+  ctx.moveTo(0, viewH);
+  for (let x = 0; x <= viewW + 40; x += 40) {
+    const wx = x + camX * 0.35;
+    ctx.lineTo(x, viewH * 0.62 - Math.sin(wx / 180) * 40 - Math.sin(wx / 67) * 14);
+  }
+  ctx.lineTo(viewW, viewH);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/** A slowly panning view of a stage, used behind the Rush lobby. */
+export function StageBackdrop({ stage }: { stage: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current!;
+    const ctx = canvas.getContext("2d")!;
+    const S = STAGES[stage];
+    const th = theme(stage);
+    const tiles = prerenderTiles(S, stage);
+    let raf = 0;
+    const t0 = performance.now();
+    const frame = (now: number) => {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const cw = canvas.clientWidth, ch = canvas.clientHeight;
+      if (canvas.width !== Math.round(cw * dpr) || canvas.height !== Math.round(ch * dpr)) {
+        canvas.width = Math.round(cw * dpr);
+        canvas.height = Math.round(ch * dpr);
+      }
+      const scale = (ch / (11 * TILE)) * dpr;
+      const viewW = canvas.width / scale, viewH = canvas.height / scale;
+      const t = (now - t0) / 1000;
+      const span = Math.max(1, S.w * TILE - viewW);
+      const ph = (t * 14) % (span * 2);
+      const camX = ph < span ? ph : span * 2 - ph; // ping-pong
+      const camY = S.h * TILE - viewH + TILE * 2.2; // ground near the bottom
+      drawSky(ctx, canvas, scale, viewW, viewH, th, camX, t);
+      ctx.setTransform(scale, 0, 0, scale, -camX * scale, -camY * scale);
+      ctx.drawImage(tiles, 0, 0);
+      drawDoor(ctx, S.exit.x0 * TILE, S.exit.y0 * TILE, t);
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [stage]);
+  return <canvas ref={ref} className="backdrop-canvas" aria-hidden="true" />;
+}
 
 /** One block, ink-outlined only on its exposed edges so walls read as one shape. */
 function drawBlock(g: CanvasRenderingContext2D, x: number, y: number, px: number, py: number, th: Theme, open: { t: boolean; r: boolean; b: boolean; l: boolean }) {
@@ -314,7 +408,7 @@ function draw(
   ctx: CanvasRenderingContext2D,
   canvas: HTMLCanvasElement,
   w: World,
-  client: RushClient,
+  client: GameClient,
   names: [string, string],
   cam: { x: number; y: number; init: boolean; stage: number },
   tiles: Tiles,
@@ -344,39 +438,7 @@ function draw(
   cam.y += (ty - cam.y) * 0.12;
   const t = now / 1000;
 
-  // sky, clouds, far hills (parallax)
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  const sky = ctx.createLinearGradient(0, 0, 0, canvas.height);
-  sky.addColorStop(0, th.sky);
-  sky.addColorStop(1, th.sky2);
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.save();
-  ctx.scale(scale, scale);
-  ctx.fillStyle = th.cloud;
-  ctx.globalAlpha = 0.75;
-  for (let i = 0; i < 8; i++) {
-    const span = viewW + 400;
-    const x = ((i * 420 - cam.x * 0.15 + t * 6) % span + span) % span - 200;
-    const y = 40 + ((i * 53) % 110);
-    ctx.beginPath();
-    ctx.ellipse(x, y, 54, 18, 0, 0, Math.PI * 2);
-    ctx.ellipse(x + 30, y - 12, 34, 18, 0, 0, Math.PI * 2);
-    ctx.ellipse(x - 26, y - 6, 26, 14, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = th.far;
-  ctx.beginPath();
-  ctx.moveTo(0, viewH);
-  for (let x = 0; x <= viewW + 40; x += 40) {
-    const wx = x + cam.x * 0.35;
-    ctx.lineTo(x, viewH * 0.62 - Math.sin(wx / 180) * 40 - Math.sin(wx / 67) * 14);
-  }
-  ctx.lineTo(viewW, viewH);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
+  drawSky(ctx, canvas, scale, viewW, viewH, th, cam.x, t);
 
   // death: shake the camera for a moment
   const sinceDeath = now - client.lastDeathAt;
@@ -535,21 +597,26 @@ function draw(
     ctx.restore();
   });
 
-  // name tags
+  // name tags (stacked when the geckos stand close together)
   ctx.font = "800 11px Nunito, system-ui, sans-serif";
   ctx.textAlign = "center";
-  w.players.forEach((_, i) => {
-    const label = i === client.seat ? "YOU" : `@${names[i]}`;
-    const tw = ctx.measureText(label).width + 12;
-    const lx = pos[i].x + PHYS.w / 2, ly = pos[i].y + PHYS.h - SPRITE_H - 14;
+  const tags = w.players.map((_, i) => {
+    const label = i === client.seat ? "YOU" : client.local ? names[i] : `@${names[i]}`;
+    return { label, w: ctx.measureText(label).width + 12, x: pos[i].x + PHYS.w / 2, y: pos[i].y + PHYS.h - SPRITE_H - 14 };
+  });
+  if (Math.abs(tags[0].x - tags[1].x) < (tags[0].w + tags[1].w) / 2 + 4 && Math.abs(tags[0].y - tags[1].y) < 18) {
+    const hi = tags[0].y <= tags[1].y ? 0 : 1;
+    tags[hi].y = Math.min(tags[0].y, tags[1].y) - 19;
+  }
+  tags.forEach((tg, i) => {
     ctx.fillStyle = i === client.seat ? "#ffffff" : i === 0 ? "#c8f29a" : "#ffd3e2";
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(lx - tw / 2, ly - 11, tw, 16, 8);
+    ctx.roundRect(tg.x - tg.w / 2, tg.y - 11, tg.w, 16, 8);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = INK;
-    ctx.fillText(label, lx, ly + 1);
+    ctx.fillText(tg.label, tg.x, tg.y + 1);
   });
 }
