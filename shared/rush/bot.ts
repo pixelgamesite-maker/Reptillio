@@ -1,9 +1,11 @@
 /**
  * Scripted co-op duo used by the tests to prove every stage is clearable.
- * The bot "knows" where the trolls are (like a duo on their second try).
+ * Each stage carries its own script (stage.ts → BotStep[]); this file turns
+ * those steps into frame-by-frame controls. The bot "knows" where the trolls
+ * are, like a duo on their second try.
  */
-import { STAGES } from "./stage";
-import { PHYS, TILE, type World } from "./sim";
+import { STAGES, type BotStep, type Trap } from "./stage";
+import { PHYS, TILE, pulseIn, type World } from "./sim";
 
 export type Ctl = { l?: boolean; r?: boolean; jump?: boolean; press?: boolean; anchor?: boolean };
 export type Phase = { name: string; run: (w: World, t: number) => [Ctl, Ctl] | "done"; maxSec?: number };
@@ -18,14 +20,14 @@ const solid = (w: World, tx: number, ty: number) => {
 const none = (c: Ctl) => !Object.keys(c).length;
 const pair = (i: number, c: Ctl): [Ctl, Ctl] => (i === 0 ? [c, {}] : [{}, c]);
 
-/** Walk toward tile x; hop visible walls and gaps automatically. */
-function go(w: World, i: number, target: number, tol = 0.15): Ctl {
+/** Walk toward tile x; hop visible walls and gaps automatically (unless flat). */
+function go(w: World, i: number, target: number, tol = 0.15, flat = false): Ctl {
   const p = w.players[i];
   const x = cx(w, i);
   if (Math.abs(target - x) <= tol) return {};
   const dir = target > x ? 1 : -1;
   const ctl: Ctl = dir > 0 ? { r: true } : { l: true };
-  if (p.grounded) {
+  if (p.grounded && !flat) {
     const front = dir > 0 ? p.x + PHYS.w : p.x;
     const fx = Math.floor((front + dir * 6) / TILE);
     const fy = Math.floor((p.y + PHYS.h - 4) / TILE);
@@ -40,8 +42,8 @@ function go(w: World, i: number, target: number, tol = 0.15): Ctl {
   return ctl;
 }
 
-const both = (w: World, a: number, b: number): [Ctl, Ctl] | "done" => {
-  const c0 = go(w, 0, a), c1 = go(w, 1, b);
+const both = (w: World, a: number, b: number, flat = false): [Ctl, Ctl] | "done" => {
+  const c0 = go(w, 0, a, 0.15, flat), c1 = go(w, 1, b, 0.15, flat);
   if (none(c0) && none(c1) && w.players[0].grounded && w.players[1].grounded) return "done";
   // the leader waits if the rope is getting tight
   const gap = cx(w, 1) - cx(w, 0);
@@ -94,54 +96,60 @@ const climb = (wallX: number): Phase[] => [
     }, maxSec: 6 },
 ];
 
-// ── Stage 1: The Overgrown Temple ──────────────────────────────────────
-const STAGE1: Phase[] = [
-  walk("warm-up + spike pit", 27.5, 28.5),
-  { name: "P1 holds plate a", run: (w) => { const c = go(w, 0, 32.5, 0.1); return none(c) ? "done" : [c, go(w, 1, 33.4)]; } },
-  { name: "P2 through Gate A to far plate", run: (w) => { const c = go(w, 1, 39.5, 0.1); return none(c) ? "done" : [{}, c]; } },
-  { name: "P1 through Gate A", run: (w) => { const c = go(w, 0, 41, 0.2); return none(c) ? "done" : [c, {}]; } },
-  ...climb(48),
-  walk("across the plateau", 58, 59.5),
-  { name: "P2 drops into the Well", run: (w) => { const c = go(w, 1, 62.5, 0.1); return !none(c) || !w.players[1].grounded ? [go(w, 0, 60.2), c] : "done"; } },
-  { name: "P1 hops the Well, through Gate B", run: (w) => { const c = go(w, 0, 67.5, 0.1); return !none(c) || !w.players[0].grounded ? [c, {}] : "done"; } },
-  { name: "P1 anchors on far plate + reels P2 out", run: (w) => {
-      if (w.players[1].grounded && feet(w, 1) < 11.1 && cx(w, 1) > 65.5) return "done";
-      return [{ anchor: true, jump: true }, { r: true, jump: w.players[1].vy < 0 }];
-    }, maxSec: 8 },
-  { name: "final run to the exit", run: (w) => (w.stage > 0 ? "done" : both(w, 120.3, 121.0)) },
-];
+function compile(stage: number, st: BotStep, n: number): Phase[] {
+  const tag = `#${n} ${st.k}`;
+  const left = (w: World) => w.stage !== stage || w.status === "won";
+  switch (st.k) {
+    case "walk":
+      return [walk(`${tag} → ${st.a}/${st.b}`, st.a, st.b)];
+    case "solo":
+      return [solo(`${tag} P${st.i + 1} → ${st.x}`, st.i, st.x, st.tol)];
+    case "hop":
+      return [hop(`${tag} P${st.i + 1} ${st.jx}→${st.lx}`, st.i, st.jx, st.lx)];
+    case "climb":
+      return climb(st.c).map((p) => ({ ...p, name: `${tag} ${st.c}: ${p.name}` }));
+    case "plateGate": {
+      const p = st.p;
+      return [
+        { name: `${tag} P1 holds the plate`, run: (w) => { const c = go(w, 0, p + 0.5, 0.1); return none(c) ? "done" : [c, go(w, 1, p + 1.4)]; } },
+        { name: `${tag} P2 through the gate to the far plate`, run: (w) => { const c = go(w, 1, p + 7.5, 0.1); return none(c) ? "done" : [{}, c]; } },
+        { name: `${tag} P1 through the gate`, run: (w) => { const c = go(w, 0, p + 9, 0.2); return none(c) ? "done" : [c, {}]; } },
+      ];
+    }
+    case "well": {
+      const x = st.w;
+      return [
+        { name: `${tag} P2 drops into the well`, run: (w) => { const c = go(w, 1, x + 0.5, 0.1); return !none(c) || !w.players[1].grounded ? [go(w, 0, x - 1.8), c] : "done"; } },
+        { name: `${tag} P1 hops the well, through the gate`, run: (w) => { const c = go(w, 0, x + 5.5, 0.1); return !none(c) || !w.players[0].grounded ? [c, {}] : "done"; } },
+        { name: `${tag} P1 anchors on the far plate + reels P2 out`, run: (w) => {
+            if (w.players[1].grounded && feet(w, 1) < 11.1 && cx(w, 1) > x + 3.5) return "done";
+            return [{ anchor: true, jump: true }, { r: true, jump: w.players[1].vy < 0 }];
+          }, maxSec: 8 },
+      ];
+    }
+    case "pulse": {
+      const t = STAGES[stage].traps[st.trap] as Extract<Trap, { kind: "pulse" }>;
+      return [
+        { name: `${tag} wait for the spikes to drop`, run: (w) => {
+            const since = t.period - t.on - pulseIn(t, w.stageTick); // ticks since it switched off
+            return pulseIn(t, w.stageTick) > 0 && since <= 2 ? "done" : [{}, {}];
+          }, maxSec: 5 },
+        { name: `${tag} dash through`, run: (w) => both(w, st.a, st.b, true), maxSec: 4 },
+      ];
+    }
+    case "exit":
+      return [{ name: `${tag} into the exit`, run: (w) => (left(w) ? "done" : both(w, st.a, st.b)) }];
+    case "drop":
+      return [{ name: `${tag} drop into the exit`, run: (w) => (left(w) ? "done" : both(w, st.a, st.b, true)) }];
+  }
+}
 
-// ── Stage 2: The Devil's Gauntlet ──────────────────────────────────────
-const STAGE2: Phase[] = [
-  walk("A: up to the collapsing floor", 7.0, 8.2),
-  hop("A: P2 jumps the trapdoor", 1, 8.4, 12.6),
-  hop("A: P1 jumps the (now open) trapdoor", 0, 8.4, 12.2),
-  walk("B: up to the spike runway", 20.5, 21.3),
-  hop("B: P2 jumps the pop-up spikes", 1, 22.1, 27.0),
-  hop("B: P1 jumps the pop-up spikes", 0, 22.1, 26.6),
-  walk("C: onto the bridge", 33.0, 37.3),
-  hop("C: P2 jumps the fake blocks", 1, 37.45, 40.6),
-  solo("C: P1 to the fake blocks", 0, 37.3),
-  hop("C: P1 jumps the fake blocks", 0, 37.45, 40.3),
-  walk("D: to the 'impossible' pit", 47.0, 49.5),
-  hop("D: P2 lands on the invisible stones", 1, 49.55, 53.2),
-  solo("D: P2 to the stones' edge", 1, 54.75),
-  solo("D: P1 to the pit edge", 0, 49.3),
-  hop("D: P1 lands on the invisible stones", 0, 49.25, 53.0),
-  hop("D: P2 jumps off the stones", 1, 54.7, 57.8),
-  solo("D: P1 to the stones' edge", 0, 54.6),
-  hop("D: P1 jumps off the stones", 0, 54.6, 57.3),
-  walk("E: up to the plate", 64.5, 65.5),
-  solo("E: P1 steps on the plate", 0, 66.5),
-  hop("E: P2 jumps the trapdoor through the gate", 1, 67.4, 71.6),
-  solo("E: P2 holds the far plate", 1, 72.5),
-  hop("E: P1 jumps the trapdoor through the gate", 0, 67.4, 71.2),
-  walk("F: up to the second spikes", 80.75, 80.9),
-  hop("F: P2 jumps the pop-up spikes", 1, 82.0, 86.9),
-  hop("F: P1 jumps the pop-up spikes", 0, 82.0, 86.5),
-  walk("F: the exit runs away — chase it", 95, 96),
-  ...climb(101),
-  { name: "F: into the runaway exit", run: (w) => (w.status === "won" ? "done" : both(w, 106.3, 107.0)) },
-];
+/** Every phase the duo plays to clear STAGES[stage]. */
+export function stagePhases(stage: number): Phase[] {
+  return STAGES[stage].script.flatMap((st, n) => compile(stage, st, n));
+}
 
-export const COOP: Phase[] = [...STAGE1, ...STAGE2];
+/** Phases for a whole run of stages. */
+export function runPhases(run: number[]): Phase[] {
+  return run.flatMap((k) => stagePhases(k));
+}

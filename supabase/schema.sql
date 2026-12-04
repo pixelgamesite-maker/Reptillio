@@ -165,16 +165,6 @@ create table if not exists wallets (
   verified_at timestamptz not null default now()
 );
 
-create table if not exists wallet_challenges (
-  id         uuid primary key default gen_random_uuid(),
-  user_id    uuid not null references profiles on delete cascade,
-  address    text not null,
-  message    text not null,
-  expires_at timestamptz not null,
-  used_at    timestamptz,
-  created_at timestamptz not null default now()
-);
-
 create table if not exists whitelist_allocations (
   id         bigint generated always as identity primary key,
   user_id    uuid not null unique references profiles on delete cascade,
@@ -640,71 +630,16 @@ begin
 end;
 $$;
 
--- Step 1 of wallet verification: a single-use, 10-minute message to sign.
--- Step 2 is the verify-wallet Edge Function (signature check needs secp256k1,
--- which Postgres doesn't do), which then calls link_verified_wallet().
-create or replace function create_wallet_challenge(addr text)
-returns jsonb language plpgsql security definer set search_path = public as $$
-declare me uuid := auth.uid(); p profiles; msg text; cid uuid; norm text := lower(trim(addr)); exp timestamptz := now() + interval '10 minutes';
-begin
-  p := lock_player(me);
-  if norm !~ '^0x[0-9a-f]{40}$' then raise exception 'That is not a valid EVM address'; end if;
-  if exists (select 1 from wallets where address = norm and user_id <> me) then
-    raise exception 'That wallet is already linked to another player';
-  end if;
-
-  msg := 'Reptilio wallet verification' || E'\n\n'
-      || 'I own this wallet and want it linked to my Reptilio account.' || E'\n\n'
-      || 'X: @' || p.handle || E'\n'
-      || 'Reptilio ID: ' || p.reptilio_id || E'\n'
-      || 'Wallet: ' || norm || E'\n'
-      || 'Nonce: ' || replace(gen_random_uuid()::text, '-', '') || E'\n'
-      || 'Expires: ' || to_char(exp at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS "UTC"') || E'\n\n'
-      || 'This signature is free and does not send a transaction.';
-
-  insert into wallet_challenges (user_id, address, message, expires_at)
-  values (me, norm, msg, exp) returning id into cid;
-
-  return jsonb_build_object('challenge_id', cid, 'message', msg);
-end;
-$$;
-
--- Service role only (the Edge Function), after it has verified the signature.
-create or replace function link_verified_wallet(challenge uuid)
-returns jsonb language plpgsql security definer set search_path = public as $$
-declare c wallet_challenges;
-begin
-  select * into c from wallet_challenges where id = challenge for update;
-  if c.id is null then raise exception 'Unknown challenge'; end if;
-  if c.used_at is not null then raise exception 'Challenge already used'; end if;
-  if c.expires_at < now() then raise exception 'Challenge expired — try again'; end if;
-
-  perform lock_player(c.user_id);
-  if exists (select 1 from whitelist_allocations where user_id = c.user_id and wallet <> c.address) then
-    raise exception 'Your whitelist spot is already locked to a different wallet';
-  end if;
-  if exists (select 1 from wallets where address = c.address and user_id <> c.user_id) then
-    raise exception 'That wallet is already linked to another player';
-  end if;
-
-  update wallet_challenges set used_at = now() where id = c.id;
-  insert into wallets (user_id, address) values (c.user_id, c.address)
-  on conflict (user_id) do update set address = excluded.address, verified_at = now();
-
-  return jsonb_build_object('address', c.address);
-end;
-$$;
-
+-- Whitelist: no wallet connection needed — the player pastes an address.
 -- FCFS at Hunter (Level 3). GTD only for Reptile Rush winners. Separate
--- pools, atomic, optional caps (0 = none). A player holding FCFS who wins
--- Rush calls this again to upgrade: the FCFS slot is released in the same
--- transaction.
-create or replace function claim_whitelist()
+-- pools; caps apply only if set above 0. Re-submitting replaces the address
+-- (while the campaign is open) and upgrades FCFS → GTD after a Rush win.
+create or replace function submit_wallet(addr text)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   me     uuid := auth.uid();
   p      profiles;
-  w      text;
+  norm   text := lower(trim(coalesce(addr, '')));
   cur    whitelist_allocations;
   want   text;
   lim    int;
@@ -712,17 +647,29 @@ declare
   num    int;
 begin
   p := lock_player(me);
-  select address into w from wallets where user_id = me;
-  if w is null then raise exception 'Verify a wallet first'; end if;
+  if norm !~ '^0x[0-9a-f]{40}$' then raise exception 'That is not a valid EVM wallet address (0x followed by 40 characters)'; end if;
+  if norm = '0x0000000000000000000000000000000000000000' then raise exception 'That is not a valid EVM wallet address'; end if;
 
   if exists (select 1 from rush_wins where user_id = me) then want := 'gtd';
   elsif p.level >= cfg('fcfs_level') then want := 'fcfs';
   else raise exception 'Reach Level % (Hunter) to unlock the whitelist', cfg('fcfs_level');
   end if;
 
+  if exists (select 1 from wallets where address = norm and user_id <> me) then
+    raise exception 'That wallet was already submitted by another player';
+  end if;
+
   select * into cur from whitelist_allocations where user_id = me;
+  if cur.id is not null and cur.wallet <> norm and not campaign_open() then
+    raise exception 'The campaign has ended — your wallet is locked';
+  end if;
+
+  insert into wallets (user_id, address) values (me, norm)
+  on conflict (user_id) do update set address = excluded.address, verified_at = now();
+
   if cur.id is not null and (cur.tier = want or cur.tier = 'gtd') then
-    return player_state(me);  -- nothing to do
+    update whitelist_allocations set wallet = norm where id = cur.id;
+    return player_state(me);
   end if;
 
   -- One claim at a time per pool, so the cap can never be overshot.
@@ -734,9 +681,9 @@ begin
   end if;
 
   if cur.id is not null then
-    update whitelist_allocations set tier = want, number = num, upgraded_at = now() where id = cur.id;
+    update whitelist_allocations set tier = want, number = num, wallet = norm, upgraded_at = now() where id = cur.id;
   else
-    insert into whitelist_allocations (user_id, wallet, tier, number) values (me, w, want, num);
+    insert into whitelist_allocations (user_id, wallet, tier, number) values (me, norm, want, num);
   end if;
 
   return player_state(me);
@@ -893,7 +840,6 @@ revoke execute on function campaign_open()                       from public, an
 revoke execute on function award_dna(uuid, int, text, text, text) from public, anon, authenticated;
 revoke execute on function is_admin()                            from public, anon, authenticated;
 revoke execute on function player_state(uuid)                    from public, anon, authenticated;
-revoke execute on function link_verified_wallet(uuid)            from public, anon, authenticated;
 revoke execute on function rush_player(uuid)                     from public, anon, authenticated;
 revoke execute on function rush_record_win(text, uuid, uuid, int, int) from public, anon, authenticated;
 
@@ -905,8 +851,7 @@ grant execute on function start_quiz()                to authenticated;
 grant execute on function answer_quiz(uuid, smallint) to authenticated;
 grant execute on function purchase_item(text)         to authenticated;
 grant execute on function evolve()                    to authenticated;
-grant execute on function create_wallet_challenge(text) to authenticated;
-grant execute on function claim_whitelist()           to authenticated;
+grant execute on function submit_wallet(text)        to authenticated;
 grant execute on function get_leaderboard(int)        to anon, authenticated;
 grant execute on function get_campaign_stats()        to anon, authenticated;
 grant execute on function admin_adjust_dna(uuid, int, text)      to authenticated;
@@ -914,7 +859,6 @@ grant execute on function admin_set_banned(uuid, boolean, text)  to authenticate
 grant execute on function admin_revoke_allocation(uuid, text)    to authenticated;
 grant execute on function admin_set_config(text, bigint)         to authenticated;
 grant execute on function admin_export_whitelist()               to authenticated;
-grant execute on function link_verified_wallet(uuid)  to service_role;
 grant execute on function rush_player(uuid)           to service_role;
 grant execute on function rush_record_win(text, uuid, uuid, int, int) to service_role;
 
@@ -933,7 +877,6 @@ alter table user_tasks             enable row level security;
 alter table quiz_questions         enable row level security;  -- no policy at all: answers stay secret
 alter table quiz_attempts          enable row level security;
 alter table wallets                enable row level security;
-alter table wallet_challenges      enable row level security;
 alter table whitelist_allocations  enable row level security;
 alter table admin_audit_logs       enable row level security;
 alter table rush_matches           enable row level security;  -- no client policy
@@ -952,4 +895,4 @@ drop policy if exists "own user tasks"    on user_tasks;             create poli
 drop policy if exists "own wallet"        on wallets;                create policy "own wallet"        on wallets                for select using (auth.uid() = user_id);
 drop policy if exists "own allocation"    on whitelist_allocations;  create policy "own allocation"    on whitelist_allocations  for select using (auth.uid() = user_id);
 drop policy if exists "own rush win"      on rush_wins;              create policy "own rush win"      on rush_wins              for select using (auth.uid() = user_id);
--- quiz_attempts, wallet_challenges, admin_audit_logs: no client policy.
+-- quiz_attempts, admin_audit_logs: no client policy.

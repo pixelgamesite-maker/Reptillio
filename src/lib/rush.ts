@@ -69,14 +69,14 @@ export class RushClient {
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private closedByUs = false;
 
-  constructor(private code: string, private token: string, private l: RushListener) {}
+  constructor(private code: string, private token: string, private l: RushListener, private skin = "green") {}
 
   connect() {
     const url = `${RUSH_URL.replace(/^http/, "ws")}/rooms/${this.code}/ws`;
     const ws = new WebSocket(url);
     this.ws = ws;
     ws.onopen = () => {
-      ws.send(JSON.stringify({ t: "hello", token: this.token }));
+      ws.send(JSON.stringify({ t: "hello", token: this.token, skin: this.skin }));
       this.connected = true;
       this.pingTimer = setInterval(() => this.send({ t: "ping", c: performance.now() }), 2000);
     };
@@ -102,6 +102,7 @@ export class RushClient {
   ready(v: boolean) { this.send({ t: "ready", v }); }
   again() { this.send({ t: "again" }); }
   voice(on: boolean) { this.send({ t: "voice", on }); }
+  setSkin(skin: string) { this.skin = skin; this.send({ t: "skin", skin }); }
   signal(d: unknown) { this.send({ t: "sig", d }); }
 
   /** Called by the controls whenever buttons change. */

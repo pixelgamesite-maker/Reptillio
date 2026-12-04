@@ -1,5 +1,6 @@
+import { randomRun } from "../../shared/rush/stage";
 import { DT, NO_INPUT, decodeInput, newWorld, packWorld, step, type Input, type SimEvent, type World } from "../../shared/rush/sim";
-import { COUNTDOWN_MS, RECONNECT_GRACE_MS, SNAPSHOT_EVERY, type ClientMsg, type RoomStatus, type SeatView, type ServerMsg } from "../../shared/rush/protocol";
+import { COUNTDOWN_MS, RECONNECT_GRACE_MS, SNAPSHOT_EVERY, cleanSkin, type ClientMsg, type RoomStatus, type SeatView, type ServerMsg } from "../../shared/rush/protocol";
 import { playerFromToken, recordWin, type Env, type PlayerInfo } from "./env";
 
 type Seat = {
@@ -7,6 +8,7 @@ type Seat = {
   ws: WebSocket | null;
   ready: boolean;
   voice: boolean;
+  skin: string;
   input: Input;
   ack: number;
   lastSeen: number;
@@ -32,8 +34,9 @@ export class RushRoom {
   private acc = 0;
   private startedAt = 0;
   private pausedSince = 0;
-  /** After a timeout, the same duo restarts at the stage they reached. */
-  private resumeStage = 0;
+  /** After a timeout, the same duo replays the same run from the stage they reached. */
+  private resumeRun: number[] = [];
+  private resumeLeg = 0;
   private resumePair = "";
 
   constructor(private state: DurableObjectState, private env: Env) {}
@@ -85,7 +88,7 @@ export class RushRoom {
       if (seatIdx === -1) {
         if (msg.t !== "hello") return;
         clearTimeout(helloTimer);
-        seatIdx = await this.join(ws, msg.token);
+        seatIdx = await this.join(ws, msg.token, msg.skin);
         return;
       }
       const seat = this.seats[seatIdx];
@@ -114,6 +117,10 @@ export class RushRoom {
             for (const s of this.seats) if (s) s.ready = false;
             this.broadcastRoom();
           }
+          break;
+        case "skin":
+          seat.skin = cleanSkin(msg.skin, seat.skin as never);
+          this.broadcastRoom();
           break;
         case "voice":
           seat.voice = !!msg.on;
@@ -153,7 +160,7 @@ export class RushRoom {
     ws.addEventListener("error", gone);
   }
 
-  private async join(ws: WebSocket, token: string): Promise<0 | 1 | -1> {
+  private async join(ws: WebSocket, token: string, skin?: string): Promise<0 | 1 | -1> {
     if (!this.code) return this.close(ws, "This room doesn't exist", -1);
     if (Date.now() - this.createdAt > ROOM_TTL_MS) return this.close(ws, "This room has expired — create a new one", -1);
 
@@ -175,12 +182,13 @@ export class RushRoom {
       old.ws = ws;
       old.info = info;
       old.lastSeen = Date.now();
+      if (skin) old.skin = cleanSkin(skin, old.skin as never);
     } else {
       // The host always gets seat 0 if it's free; anyone else fills the gaps.
       idx = (info.id === this.hostId && !this.seats[0]) ? 0 : (this.seats.findIndex((s) => !s) as 0 | 1 | -1);
       if (idx === -1) return this.close(ws, "This room is full", -1);
       if (this.status !== "lobby") return this.close(ws, "A match is already running in this room", -1);
-      this.seats[idx] = { info, ws, ready: false, voice: false, input: { ...NO_INPUT }, ack: 0, lastSeen: Date.now() };
+      this.seats[idx] = { info, ws, ready: false, voice: false, skin: cleanSkin(skin, idx === 0 ? "green" : "pink"), input: { ...NO_INPUT }, ack: 0, lastSeen: Date.now() };
     }
 
     if (this.seats[0]?.ws && this.seats[1]?.ws) this.pausedSince = 0;
@@ -245,7 +253,8 @@ export class RushRoom {
       if (now >= this.countdownEnd) {
         this.status = "playing";
         const pair = this.pairKey();
-        this.world = newWorld(pair === this.resumePair ? this.resumeStage : 0);
+        // every new match draws a fresh random run of stages
+        this.world = pair === this.resumePair && this.resumeRun.length ? newWorld(this.resumeRun, this.resumeLeg) : newWorld(randomRun());
         for (const s of this.seats) if (s) { s.input = { ...NO_INPUT, jp: s.input.jp }; }
         // jump counters persist per socket; start the world in sync with them
         if (this.world && this.seats[0] && this.seats[1]) {
@@ -292,7 +301,8 @@ export class RushRoom {
     if (this.world.status === "won") void this.finishWon();
     else if (this.world.status === "timeout") {
       this.status = "timeout";
-      this.resumeStage = this.world.stage;
+      this.resumeRun = this.world.run;
+      this.resumeLeg = this.world.leg;
       this.resumePair = this.pairKey();
       this.sendSnapshot();
       this.broadcast({ t: "timeout" });
@@ -303,7 +313,8 @@ export class RushRoom {
   private async finishWon() {
     if (this.status !== "playing" || !this.world) return;
     this.status = "won";
-    this.resumeStage = 0;
+    this.resumeRun = [];
+    this.resumeLeg = 0;
     this.sendSnapshot();
     const ms = Math.round((this.world.tick / 60) * 1000);
     const deaths = this.world.deaths;
@@ -335,7 +346,7 @@ export class RushRoom {
     if (!s) return null;
     return {
       handle: s.info.handle, avatar_url: s.info.avatar_url, reptilio_id: s.info.reptilio_id, level: s.info.level,
-      ready: s.ready, connected: !!s.ws, voice: s.voice, won_before: s.info.won,
+      ready: s.ready, connected: !!s.ws, voice: s.voice, won_before: s.info.won, skin: s.skin,
     };
   }
 

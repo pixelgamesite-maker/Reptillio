@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { useGame } from "../hooks/useGame";
 import { useSound } from "../hooks/useSound";
-import { ASSETS } from "../lib/assets";
 import { api } from "../lib/api";
 import { levelName } from "../lib/game";
+import { ItemArt } from "./Gecko";
 import { CheckIcon, DnaIcon, LockIcon } from "./Icons";
 
 type Status = "starter" | "used" | "ready" | "next" | "locked";
 
-/** Left drawer: the six specimens. Buy the one your next evolution needs. */
+/** Specimens: the six items. Buy the one your next evolution needs. */
 export function ItemsPanel({ onMessage }: { onMessage: (msg: string, tone?: "good" | "bad") => void }) {
   const { state, items, requirements, run } = useGame();
   const { play } = useSound();
@@ -43,7 +43,7 @@ export function ItemsPanel({ onMessage }: { onMessage: (msg: string, tone?: "goo
     setBusy(null);
     if (res.ok) {
       play("purchase");
-      onMessage(`${name} added to the tube. Evolve when ready!`, "good");
+      onMessage(`${name} collected. Evolve when ready!`, "good");
     } else {
       play("error");
       onMessage(res.error, "bad");
@@ -51,54 +51,37 @@ export function ItemsPanel({ onMessage }: { onMessage: (msg: string, tone?: "goo
   }
 
   return (
-    <div className="panel-stack">
-      <div className="panel-title-row">
-        <h2 className="panel-title">Specimens</h2>
-        <span className="dna-chip"><DnaIcon size={15} /> {state.balance}</span>
+    <div className="panel-body">
+      <div className="cap" title="Lifetime DNA earned vs the campaign cap">
+        <div className="cap-top"><span>DNA earned</span><b>{state.earned} / {cap}</b></div>
+        <div className="bar"><span style={{ width: `${Math.min(100, (state.earned / cap) * 100)}%` }} /></div>
       </div>
 
-      <div className="cap-meter" title="Lifetime DNA earned vs campaign cap">
-        <div className="cap-meter-fill" style={{ width: `${Math.min(100, (state.earned / cap) * 100)}%` }} />
-        <span>{state.earned} / {cap} DNA earned</span>
-      </div>
-
-      <ul className="item-list">
+      <ul className="items">
         {rows.map(({ item, target, status }) => (
-          <li key={item.key} className={`item-card st-${status} ${openKey === item.key ? "is-open" : ""}`}>
-            <button className="item-main" onClick={() => setOpenKey((k) => (k === item.key ? null : item.key))}>
+          <li key={item.key} className={`item st-${status} ${openKey === item.key ? "is-open" : ""}`}>
+            <button className="item-main" onClick={() => setOpenKey((k) => (k === item.key ? null : item.key))} aria-expanded={openKey === item.key}>
               <span className="item-thumb">
-                <img src={ASSETS.items[item.key]} alt="" draggable={false} />
-                {status === "used" && <span className="item-thumb-badge"><CheckIcon size={14} /></span>}
-                {status === "locked" && <span className="item-thumb-badge lock"><LockIcon size={13} /></span>}
+                <ItemArt k={item.key} size={46} />
+                {status === "used" && <span className="item-badge ok"><CheckIcon size={12} /></span>}
+                {status === "locked" && <span className="item-badge"><LockIcon size={12} /></span>}
               </span>
               <span className="item-text">
                 <b>{item.name}</b>
                 <small>
                   {status === "starter" && (level > 1 ? "Hatched" : "Your free starter")}
                   {status === "used" && `Used · ${levelName(target)}`}
-                  {status === "ready" && "In the tube — evolve!"}
-                  {status === "next" && `Evolves to ${levelName(target)}`}
-                  {status === "locked" && `Unlocks at Lv ${target - 1}`}
+                  {status === "ready" && "Collected. Evolve now!"}
+                  {status === "next" && `Evolves you to ${levelName(target)}`}
+                  {status === "locked" && `Unlocks at Level ${target - 1}`}
                 </small>
               </span>
-              <span className="item-price">
-                {item.purchasable ? (<><DnaIcon size={13} />{item.price}</>) : "Free"}
-              </span>
+              <span className="item-price">{item.purchasable ? <><DnaIcon size={13} />{item.price}</> : "Free"}</span>
             </button>
-
             {openKey === item.key && <p className="item-desc">{item.description}</p>}
-
             {status === "next" && (
-              <button
-                className={`buy-btn ${state.balance < item.price ? "is-short" : ""}`}
-                disabled={busy === item.key}
-                onClick={() => buy(item.key, item.name, item.price)}
-              >
-                {busy === item.key
-                  ? "Synthesising…"
-                  : state.balance >= item.price
-                    ? `Buy for ${item.price} DNA`
-                    : `Need ${item.price - state.balance} more DNA`}
+              <button className={`btn btn-block ${state.balance < item.price ? "btn-white" : "btn-gold"}`} disabled={busy === item.key} onClick={() => buy(item.key, item.name, item.price)}>
+                {busy === item.key ? "Collecting…" : state.balance >= item.price ? `Buy for ${item.price} DNA` : `Need ${item.price - state.balance} more DNA`}
               </button>
             )}
           </li>

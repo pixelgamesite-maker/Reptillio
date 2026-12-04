@@ -20,9 +20,8 @@ export type Api = {
   answerQuiz(attemptId: string, choice: number | null): Promise<QuizResult>;
   purchase(itemKey: string): Promise<GameState>;
   evolve(): Promise<{ new_level: number; state: GameState }>;
-  createWalletChallenge(address: string): Promise<{ challenge_id: string; message: string }>;
-  verifyWallet(challengeId: string, signature: string): Promise<void>;
-  claimWhitelist(): Promise<GameState>;
+  /** Paste-a-wallet whitelist claim (FCFS at Level 3, GTD after a Rush win). */
+  submitWallet(address: string): Promise<GameState>;
   leaderboard(limit?: number): Promise<LeaderRow[]>;
   stats(): Promise<CampaignStats>;
 };
@@ -52,23 +51,7 @@ const realApi: Api = {
   answerQuiz: (attempt, choice) => rpc("answer_quiz", { attempt, choice }),
   purchase: (item) => rpc("purchase_item", { item }),
   evolve: () => rpc("evolve"),
-  createWalletChallenge: (addr) => rpc("create_wallet_challenge", { addr }),
-  async verifyWallet(challenge_id, signature) {
-    const { data, error } = await supabase.functions.invoke("verify-wallet", { body: { challenge_id, signature } });
-    if (error) {
-      // FunctionsHttpError carries the JSON body we returned — surface its message.
-      let msg = error.message;
-      try {
-        const body = await (error as { context?: Response }).context?.json();
-        if (body?.error) msg = body.error;
-      } catch {
-        /* keep generic */
-      }
-      throw new Error(msg);
-    }
-    if (!data?.ok) throw new Error(data?.error ?? "Verification failed");
-  },
-  claimWhitelist: () => rpc("claim_whitelist"),
+  submitWallet: (addr) => rpc("submit_wallet", { addr }),
   leaderboard: (limit = 50) => rpc("get_leaderboard", { lim: limit }),
   stats: () => rpc("get_campaign_stats"),
 };

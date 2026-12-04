@@ -21,8 +21,11 @@ new_sqlite_classes = ["RushRoom"]
 
 [vars]
 # Your Supabase project (not secret). The secret key goes in as a Secret, never here.
-SUPABASE_URL = "https://xllmacobisbbmyggbkwo.supabase.co"
+SUPABASE_URL = "https://ywivqsrjzyvgtlcubwkh.supabase.co"
 # Comma-separated list of sites allowed to call the server.
 ALLOWED_ORIGINS = "https://reptilio.fun,https://www.reptilio.fun,http://localhost:8080,http://127.0.0.1:4173"
 # Local testing only: accept tokens like "dev:alice:3" without Supabase. NEVER "true" in production.
 DEV_AUTH = "false"
+
+# Lets Cloudflare build a preview copy for each pull request (`wrangler preview`).
+[previews]

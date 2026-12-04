@@ -1,14 +1,14 @@
 /**
- * Proves both stages are clearable by a cooperating duo, that the co-op
- * obstacles can't be cleared solo, and that every troll trap really kills
- * a player who walks in without knowing. Run: npm run test:rush
+ * Proves every stage is clearable by a cooperating duo (with zero deaths),
+ * that the co-op obstacles can't be cleared solo, and that every troll trap
+ * really kills a player who walks in without knowing. Run: npm run test:rush
  */
-import { STAGES } from "./stage";
+import { STAGES, randomRun, STAGES_PER_RUN } from "./stage";
 import { DT, PHYS, TILE, newWorld, step, type Input, type SimEvent, type World } from "./sim";
-import { COOP, cx, feet, type Phase } from "./bot";
+import { cx, feet, runPhases, stagePhases, type Phase } from "./bot";
 
-function play(phases: Phase[], label: string) {
-  let w = newWorld();
+function play(phases: Phase[], start: World, label: string) {
+  let w = start;
   const jp = [0, 0];
   const events: SimEvent[] = [];
   let deaths = 0;
@@ -24,10 +24,10 @@ function play(phases: Phase[], label: string) {
       }) as [Input, Input];
       w = step(w, inputs, events);
       t += DT;
-      if (process.env.TRACE2 && t > 29.9) console.log(JSON.stringify(r), JSON.stringify(w.players[1]));
-      if (process.env.TRACE && Math.floor(t*60) % 6 === 0) console.log(ph.name.slice(0,12), t.toFixed(2), cx(w,0).toFixed(2), feet(w,0).toFixed(2), cx(w,1).toFixed(2), feet(w,1).toFixed(2), w.players[0].grounded, w.players[1].grounded);
+      if (process.env.TRACE && Math.floor(t * 60) % 6 === 0)
+        console.log(ph.name.slice(0, 24), t.toFixed(2), cx(w, 0).toFixed(2), feet(w, 0).toFixed(2), cx(w, 1).toFixed(2), feet(w, 1).toFixed(2), w.players[0].grounded, w.players[1].grounded);
       if (w.deaths > deaths) {
-        return { ok: false, w, why: `${label}: died during "${ph.name}" (${events.filter((e) => e.startsWith("death")).pop()})` };
+        return { ok: false, w, why: `${label}: died during "${ph.name}" (${events.filter((e) => e.startsWith("death")).pop()}) at P1 (${cx(w, 0).toFixed(2)}) P2 (${cx(w, 1).toFixed(2)})` };
       }
       if (w.status !== "playing") break;
       if (t > max) return { ok: false, w, why: `${label}: stuck in "${ph.name}" — P1 (${cx(w, 0).toFixed(2)}, ${feet(w, 0).toFixed(2)}) P2 (${cx(w, 1).toFixed(2)}, ${feet(w, 1).toFixed(2)}) rope ${w.rope.toFixed(0)}` };
@@ -39,67 +39,87 @@ function play(phases: Phase[], label: string) {
 
 let fails = 0;
 const check = (ok: boolean, msg: string) => { console.log(`${ok ? "  ✓" : "  ✗"} ${msg}`); if (!ok) fails++; };
+const idle: Input = { left: false, right: false, jump: false, anchor: false, jp: 0 };
+const right: Input = { ...idle, right: true };
+const stand = (row: number) => row * TILE - PHYS.h - 0.001;
+const put = (w: World, i: number, x: number, row = 15) => { w.players[i].x = x * TILE - PHYS.w / 2; w.players[i].y = stand(row); };
 
-console.log("Reptile Rush");
-const coop = play(COOP, "co-op");
-check(coop.ok, `co-op duo clears BOTH stages (${coop.ok ? `${(coop.w.tick / 60).toFixed(1)}s total, 0 deaths` : coop.why})`);
-
-// Solo attempts: a single player can't get past the co-op obstacles.
+console.log("Reptile Rush — every stage can be cleared by a duo");
+STAGES.forEach((s, k) => {
+  const r = play(stagePhases(k), newWorld([k]), s.name);
+  check(r.ok, `${s.name} (${r.ok ? `${(r.w.tick / 60).toFixed(1)}s, 0 deaths` : r.why})`);
+});
 {
-  const w = newWorld();
-  // put both at the wall, P1 tries to jump it without help
-  w.players[0].x = 46.5 * TILE; w.players[1].x = 44 * TILE;
+  // a whole random run, start to finish
+  let seed = 7;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const run = randomRun(rand);
+  const r = play(runPhases(run), newWorld(run), "run");
+  check(run.length === STAGES_PER_RUN && new Set(run).size === run.length, `a run is ${STAGES_PER_RUN} different stages (${run.map((k) => STAGES[k].name).join(" → ")})`);
+  check(r.ok, `a duo clears a full random run (${r.ok ? `${(r.w.tick / 60).toFixed(1)}s` : r.why})`);
+  const seen = new Set<string>();
+  for (let i = 0; i < 200; i++) seen.add(randomRun().join(","));
+  check(seen.size > 20, `runs are shuffled (${seen.size} different orders in 200 draws)`);
+}
+
+console.log("\nCo-op obstacles can't be cleared alone");
+{
+  const w = newWorld([0]);
+  put(w, 0, 46.9); put(w, 1, 44.4);
   let ww = w, jp = 0, top = 99;
   for (let i = 0; i < 600; i++) {
     if (i % 40 === 0) jp++;
-    ww = step(ww, [{ left: false, right: true, jump: true, anchor: false, jp }, { left: false, right: false, jump: false, anchor: true, jp: 0 }]);
+    ww = step(ww, [{ ...right, jump: true, jp }, { ...idle, anchor: true }]);
     top = Math.min(top, feet(ww, 0));
   }
-  check(top > 11.05, `temple wall can't be jumped alone (best feet row ${top.toFixed(2)} vs wall top 11)`);
+  check(top > 11.05, `Temple wall can't be jumped alone (best feet row ${top.toFixed(2)} vs wall top 11)`);
 }
 {
-  const w = newWorld();
-  w.players[0].x = 61 * TILE; w.players[0].y = 11 * TILE - PHYS.h - 0.001; w.players[1].x = 58 * TILE; w.players[1].y = w.players[0].y;
+  const w = newWorld([0]);
+  put(w, 0, 61.3, 11); put(w, 1, 58.3, 11);
   let ww = w, jp = 0, best = 0;
   for (let i = 0; i < 900; i++) {
     if (i % 30 === 0) jp++;
-    ww = step(ww, [{ left: false, right: true, jump: true, anchor: false, jp }, { left: false, right: true, jump: false, anchor: false, jp: 0 }]);
+    ww = step(ww, [{ ...right, jump: true, jp }, right]);
     best = Math.max(best, (ww.players[0].x + PHYS.w) / TILE);
   }
-  check(best < 65.05, `Gate B stays shut without the Well plate (furthest ${best.toFixed(2)} vs gate at 65)`);
+  check(best < 65.05, `the Temple's well gate stays shut without the plate (furthest ${best.toFixed(2)} vs gate at 65)`);
 }
 {
-  const w = newWorld();
-  w.players[0].x = 62.2 * TILE; w.players[0].y = 15 * TILE - PHYS.h - 0.001; w.players[1].x = 60 * TILE; w.players[1].y = 11 * TILE - PHYS.h - 0.001;
+  const w = newWorld([0]);
+  put(w, 0, 62.5); put(w, 1, 60.3, 11);
   let ww = w, jp = 0, top = 99;
   for (let i = 0; i < 600; i++) {
     if (i % 35 === 0) jp++;
-    ww = step(ww, [{ left: i % 120 < 60, right: i % 120 >= 60, jump: true, anchor: false, jp }, { left: false, right: false, jump: false, anchor: true, jp: 0 }]);
+    ww = step(ww, [{ left: i % 120 < 60, right: i % 120 >= 60, jump: true, anchor: false, jp }, { ...idle, anchor: true }]);
     top = Math.min(top, feet(ww, 0));
   }
-  check(top > 11.05, `can't climb out of the Well without a reel (best feet row ${top.toFixed(2)})`);
-}
-{
-  // Spike death respawns both at the last checkpoint
-  const w = newWorld();
-  w.checkpoint = 1;
-  w.players[0].x = 22 * TILE; w.players[0].y = 16.5 * TILE;
-  w.players[1].x = 19 * TILE; w.players[1].y = 15 * TILE - PHYS.h - 0.001;
-  const ev: SimEvent[] = [];
-  const after = step(w, [{ left: false, right: false, jump: false, anchor: false, jp: 0 }, { left: false, right: false, jump: false, anchor: false, jp: 0 }], ev);
-  check(ev.includes("death:0") && Math.abs(cx(after, 0) - 28.06) < 0.6 && after.deaths === 1, "spikes respawn the duo at the checkpoint (and say who died)");
+  check(top > 11.05, `can't climb out of a well without a reel (best feet row ${top.toFixed(2)})`);
 }
 
-// ── Stage 2: every troll must actually catch a naive player ──────────────
-console.log("\nThe Devil's Gauntlet — naive players fall for every troll");
-const S2 = STAGES[1];
-const idle: Input = { left: false, right: false, jump: false, anchor: false, jp: 0 };
-const right: Input = { ...idle, right: true };
-/** Put P1 at tile (x, floor row) in stage 2 (P2 parked behind), then run `inputs` until death or `secs`. */
-function trial(x: number, floorRow: number, secs: number, p0: (w: World, i: number) => Input, setup?: (w: World) => void, p1x = x - 2) {
-  let w = newWorld(1);
-  w.players[0].x = x * TILE - PHYS.w / 2; w.players[0].y = floorRow * TILE - PHYS.h - 0.001;
-  w.players[1].x = p1x * TILE - PHYS.w / 2; w.players[1].y = floorRow * TILE - PHYS.h - 0.001;
+console.log("\nNo checkpoints");
+{
+  let w = newWorld([1]);
+  put(w, 0, 52.5); put(w, 1, 58);
+  w.players[0].y = 17.5 * TILE; // into the spikes
+  const ev: SimEvent[] = [];
+  w = step(w, [idle, idle], ev);
+  check(ev.includes("death:0") && cx(w, 0) < 5 && cx(w, 1) < 5 && w.deaths === 1, "a death sends BOTH back to the start of the stage (and says who died)");
+}
+{
+  let w = newWorld([2, 0, 4], 1);
+  put(w, 0, 120.3, 13); put(w, 1, 121, 13);
+  const ev: SimEvent[] = [];
+  w = step(w, [idle, idle], ev);
+  check(ev.includes("stage") && w.leg === 2 && w.stage === 4 && w.status === "playing", "clearing a stage moves on to the next one in the run");
+}
+
+// ── trolls catch a naive player ───────────────────────────────────────
+console.log("\nTrolls catch naive players");
+/** P1 at x on floor `row` (P2 parked at p2x) in stage k, run `p0` until a death or `secs`. */
+function trial(k: number, x: number, row: number, secs: number, p0: (w: World, i: number) => Input, p2x = x - 2, setup?: (w: World) => void) {
+  let w = newWorld([k]);
+  put(w, 0, x, row); put(w, 1, p2x, row);
   setup?.(w);
   const ev: SimEvent[] = [];
   for (let i = 0; i < secs * 60; i++) {
@@ -108,73 +128,76 @@ function trial(x: number, floorRow: number, secs: number, p0: (w: World, i: numb
   }
   return { w, ev };
 }
+const G = 1; // The Devil's Gauntlet
 {
-  const { w, ev } = trial(7, 15, 3, () => right);
-  check(w.deaths === 1 && ev.includes("trap:collapse"), "A: walking onto the floor drops you into spikes");
+  const { w, ev } = trial(G, 7, 15, 3, () => right);
+  check(w.deaths === 1 && ev.includes("trap:collapse"), "trapdoor: walking onto the floor drops you into spikes");
 }
 {
-  const { w, ev } = trial(20, 15, 3, () => right);
-  check(w.deaths === 1 && ev.includes("trap:spikes"), "B: walking the runway gets you spiked");
+  const { w, ev } = trial(G, 20, 15, 3, () => right);
+  check(w.deaths === 1 && ev.includes("trap:spikes"), "pop-up spikes: walking the runway gets you spiked");
 }
 {
-  const { w } = trial(36, 15, 3, () => right, undefined, 34.5);
-  check(w.deaths === 1, "C: the fake bridge blocks drop you into spikes");
+  const { w } = trial(G, 36, 15, 3, () => right, 34.5);
+  check(w.deaths === 1, "fake bridge: the fake blocks drop you into spikes");
 }
 {
-  // naive player jumps short into the pit (doesn't know about the stones → they're invisible)
-  const { w } = trial(48.5, 15, 2, (_w, i) => ({ ...idle, right: i < 48, jump: i > 14, jp: i > 14 ? 1 : 0 }));
-  check(w.traps[S2.traps.findIndex((t) => t.kind === "invisible")] >= 0 && w.deaths === 0, "D: jumping into the 'impossible' pit lands you on the invisible stones (and reveals them)");
+  const { w } = trial(G, 48.5, 15, 2, (_w, i) => ({ ...idle, right: i < 48, jump: i > 14, jp: i > 14 ? 1 : 0 }));
+  const ii = STAGES[G].traps.findIndex((t) => t.kind === "invisible");
+  check(w.traps[ii] >= 0 && w.deaths === 0, "invisible stones: jumping into the 'impossible' pit lands you on them (and reveals them)");
 }
 {
-  // P1 on the plate, P2 waiting right at the gate on the trapdoor
-  let w = newWorld(1);
-  w.players[0].x = 66.5 * TILE - PHYS.w / 2; w.players[0].y = 15 * TILE - PHYS.h - 0.001;
-  w.players[1].x = 69.3 * TILE - PHYS.w / 2; w.players[1].y = 15 * TILE - PHYS.h - 0.001;
+  let w = newWorld([G]);
+  put(w, 0, 66.5); put(w, 1, 69.3);
   const ev: SimEvent[] = [];
   for (let i = 0; i < 120 && !w.deaths; i++) w = step(w, [idle, idle], ev);
-  check(w.deaths === 1 && ev.includes("death:1"), "E: holding the plate drops the floor under your waiting partner (P2 dies)");
+  check(w.deaths === 1 && ev.includes("death:1"), "partner trap: holding the plate drops the floor under your waiting partner");
 }
 {
-  const { w } = trial(79, 15, 3, () => right);
-  check(w.deaths === 1, "F: the second pop-up spikes get you too");
+  const { w } = trial(G, 84.3, 15, 1.5, () => right, 82);
+  const ri = STAGES[G].traps.findIndex((t) => t.kind === "runaway");
+  check(w.traps[ri] >= 0 && w.status === "playing", "runaway exit: the exit runs away when you approach it");
 }
 {
-  // walk up to the original exit
-  const { w } = trial(86.5, 15, 1.5, () => right, (ww) => { ww.checkpoint = 5; });
-  const ri = S2.traps.findIndex((t) => t.kind === "runaway");
-  check(w.traps[ri] >= 0 && w.status === "playing", "F: the exit runs away when you approach it");
-}
-{
-  // after a death: collapses re-arm, revealed stones + moved exit stay
-  let w = newWorld(1);
-  const ii = S2.traps.findIndex((t) => t.kind === "invisible"), ci = 0, ri = S2.traps.findIndex((t) => t.kind === "runaway");
-  w.traps[ii] = 5; w.traps[ci] = 5; w.traps[ri] = 5;
-  w.players[0].y = 18 * TILE; // falling into the void
-  w.players[0].x = 10 * TILE;
-  w = step(w, [idle, idle]);
-  check(w.deaths === 1 && w.traps[ci] === -1 && w.traps[ii] === 5 && w.traps[ri] === 5, "after a death traps re-arm, but revealed stones and the moved exit stay");
-}
-{
-  // a duo standing in the ORIGINAL exit after it ran away doesn't win
-  let w = newWorld(1);
-  const ri = S2.traps.findIndex((t) => t.kind === "runaway");
+  let w = newWorld([G]);
+  const ri = STAGES[G].traps.findIndex((t) => t.kind === "runaway");
   w.traps[ri] = 0;
-  for (const p of w.players) { p.x = 90.6 * TILE; p.y = 15 * TILE - PHYS.h - 0.001; }
+  put(w, 0, 88.6); put(w, 1, 89.2);
   w = step(w, [idle, idle]);
-  check(w.status === "playing", "the old exit spot doesn't count once the exit has run away");
+  check(w.status === "playing", "runaway exit: the old exit spot doesn't count once it has run away");
 }
 {
-  // solo can't climb the runaway exit's wall
-  let w = newWorld(1);
-  w.players[0].x = 99.5 * TILE; w.players[0].y = 15 * TILE - PHYS.h - 0.001;
-  w.players[1].x = 96 * TILE; w.players[1].y = w.players[0].y;
-  let jp = 0, top = 99;
-  for (let i = 0; i < 600; i++) {
-    if (i % 40 === 0) jp++;
-    w = step(w, [{ ...right, jump: true, jp }, { ...idle, anchor: true }]);
-    top = Math.min(top, feet(w, 0));
-  }
-  check(top > 11.05, "F: the final wall still needs both players");
+  let w = newWorld([G]);
+  const ii = STAGES[G].traps.findIndex((t) => t.kind === "invisible"), ci = 0, ri = STAGES[G].traps.findIndex((t) => t.kind === "runaway");
+  w.traps[ii] = 5; w.traps[ci] = 5; w.traps[ri] = 5;
+  put(w, 0, 10); w.players[0].y = 18 * TILE;
+  w = step(w, [idle, idle]);
+  check(w.deaths === 1 && w.traps[ci] === -1 && w.traps[ii] === 5 && w.traps[ri] === 5, "after a death traps re-arm, but revealed stones and a moved exit stay");
+}
+const M = 2; // The Pulse Mines
+{
+  const { w } = trial(M, 8.4, 15, 3, () => right, 7.4);
+  check(w.deaths === 1, "pulse tunnel: walking in on the wrong beat gets you spiked");
+}
+{
+  // jumping over a pulse tunnel isn't possible: the roof is too high
+  const { w } = trial(M, 7, 15, 3, (_w, i) => ({ ...right, jump: true, jp: 1 + Math.floor(i / 30) }), 6);
+  check(w.deaths === 1, "pulse tunnel: you can't jump over it");
+}
+{
+  // leader runs ahead, follower is still on the ambush trapdoor
+  const { w, ev } = trial(M, 26, 15, 2, () => right, 23);
+  check(w.deaths === 1 && ev.includes("death:1"), "ambush: lag behind your partner and the floor drops under you");
+}
+{
+  const { w } = trial(M, 106, 11, 2, () => right, 101);
+  check(w.deaths === 1, "fake exit: the obvious exit kills you");
+}
+{
+  let w = newWorld([M]);
+  put(w, 0, 103.3); put(w, 1, 104.0);
+  w = step(w, [idle, idle]);
+  check(w.status === "won", "the real exit is at the bottom of the 'pit'");
 }
 
 console.log(`\n${fails ? `${fails} FAILED` : "all passed"}`);
