@@ -3,11 +3,11 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import { useGame, useTick } from "../hooks/useGame";
 import { useSound } from "../hooks/useSound";
-import { TopBar } from "../components/TopBar";
-import { Reptile } from "../components/Reptile";
+import { Shell } from "../components/Shell";
+import { Gecko } from "../components/Gecko";
 import { RushGame } from "../components/RushGame";
 import { WhitelistModal } from "../components/WhitelistModal";
-import { BackIcon, CheckIcon, LockIcon, XGlyph } from "../components/Icons";
+import { CheckIcon, LockIcon, XGlyph } from "../components/Icons";
 import { RushClient, createRoom, fetchIce, rushToken } from "../lib/rush";
 import { Voice } from "../lib/voice";
 import { DEMO } from "../lib/supabase";
@@ -24,42 +24,35 @@ export default function Rush() {
   const { state, loading } = useGame();
   const minLevel = state?.config.rush_min_level ?? 3;
 
-  const left = (
-    <Link to="/" className="kraft-btn back-btn" aria-label="Back to chapters">
-      <BackIcon size={18} />
-      <span>Chapters</span>
-    </Link>
-  );
-
   let body: React.ReactNode;
   if (!signedIn) {
     body = (
       <Card>
-        <Reptile level={3} size={150} className="bob" />
+        <Duo level={3} />
         <h2>Reptile Rush</h2>
-        <p>A two-player co-op stage. Tied together by a rope, you and a friend clear it together — and both win <b>GTD</b>.</p>
-        <button className="lab-btn big" onClick={() => signInWithX(code ? `/rush/${code}` : "/rush")}>
+        <p>A two-player rage platformer. Tied together by a rope, you and a friend clear it together, and you both win <b>GTD</b>.</p>
+        <button className="btn btn-lg" onClick={() => signInWithX(code ? `/rush/${code}` : "/rush")}>
           <XGlyph size={16} /> Sign in to play
         </button>
       </Card>
     );
   } else if (loading || !state) {
-    body = <Card><Reptile level={1} size={120} className="bob" /><p>Loading…</p></Card>;
+    body = <Card><Gecko level={1} size={110} animated /><p>Loading…</p></Card>;
   } else if (state.profile.level < minLevel) {
     body = (
       <Card>
-        <div className="rush-lock"><LockIcon size={28} /></div>
+        <div className="lock-badge"><LockIcon size={26} /></div>
         <h2>Reach Level {minLevel} to unlock</h2>
         <p>
-          Reptile Rush opens at <b>{levelName(minLevel)}</b>. You're Level {state.profile.level} — finish your missions and
-          evolve in the Lab first. {code && "Your friend's invite will still work once you're there."}
+          Reptile Rush opens at <b>{levelName(minLevel)}</b>. You're Level {state.profile.level}. Finish your missions and
+          evolve in the Lab first. {code && "Your friend's invite will still work once you get there."}
         </p>
-        <div className="rush-progress">
+        <div className="pips">
           {Array.from({ length: minLevel }).map((_, i) => (
             <span key={i} className={i < state.profile.level ? "on" : ""} />
           ))}
         </div>
-        <Link className="lab-btn big" to="/lab">Go to the Lab</Link>
+        <Link className="btn btn-lg" to="/">Go to the Lab</Link>
       </Card>
     );
   } else if (!code) {
@@ -69,16 +62,24 @@ export default function Rush() {
   }
 
   return (
-    <div className="lab-page rush-page">
-      <div className="lab-bg" aria-hidden="true"><div className="lab-rays" /><div className="lab-grid" /></div>
-      <TopBar variant="lab" left={left} title={<>Reptile Rush</>} />
+    <Shell className="rush-shell">
       <main className="rush-main">{body}</main>
-    </div>
+    </Shell>
   );
 }
 
-function Card({ children }: { children: React.ReactNode }) {
-  return <div className="rush-card">{children}</div>;
+function Card({ children, wide }: { children: React.ReactNode; wide?: boolean }) {
+  return <div className={`card rush-box ${wide ? "wide" : ""}`}>{children}</div>;
+}
+
+function Duo({ level, size = 110 }: { level: number; size?: number }) {
+  return (
+    <div className="duo" aria-hidden="true">
+      <Gecko level={Math.max(3, level)} size={size} animated />
+      <svg viewBox="0 0 60 24" className="duo-rope"><path d="M2 8 Q30 30 58 8" /></svg>
+      <Gecko level={Math.max(3, level)} skin="pink" size={size} animated flip />
+    </div>
+  );
 }
 
 function RushHome() {
@@ -108,24 +109,26 @@ function RushHome() {
   const won = state?.rush?.won;
 
   return (
-    <Card>
-      <span className="eyebrow">2 stages · {STAGE_INFO.name}</span>
+    <Card wide>
+      <Duo level={state?.profile.level ?? 3} />
+      <span className="eyebrow">{STAGE_INFO.perRun} random stages out of {STAGE_INFO.total} · no checkpoints</span>
       <h2>Clear it together. Win GTD together.</h2>
       {won ? (
-        <div className="rush-won-banner">
-          <CheckIcon size={16} /> You've cleared Rush{state?.rush?.partner ? ` with @${state.rush.partner}` : ""} — GTD unlocked.
-          {state?.allocation?.tier !== "gtd" && <button className="mini-btn" onClick={() => setWl(true)}>Claim GTD</button>}
+        <div className="won-banner">
+          <CheckIcon size={16} /> You've cleared Rush{state?.rush?.partner ? ` with @${state.rush.partner}` : ""}. GTD unlocked.
+          {state?.allocation?.tier !== "gtd" && <button className="btn btn-sm btn-gold" onClick={() => setWl(true)}>Submit wallet</button>}
         </div>
       ) : null}
-      <ul className="rush-how">
-        <li><b>You're roped together.</b> Neither of you can get more than 7 tiles away.</li>
+      <ul className="how-list">
+        <li><b>You're roped together.</b> You can never get more than 7 tiles apart.</li>
         <li><b>Anchor</b> (hold on the ground) to become a fixed point. <b>Anchor + Jump</b> reels your partner in.</li>
         <li>Stand on your partner's head to reach high ledges. Plates hold gates open.</li>
-        <li><b>Stage 2 is a troll stage.</b> Floors drop, spikes pop up, blocks lie. You will die. A lot. 😈</li>
-        <li>Clear both stages → <b>both</b> win GTD. {won && "You can still play to help a friend."}</li>
+        <li><b>Every stage is trolling you.</b> Floors drop, spikes pop out, blocks lie, exits run away, and one exit is a fake.</li>
+        <li><b>No checkpoints.</b> One death sends you both back to the start of the stage.</li>
+        <li>Clear all {STAGE_INFO.perRun} stages and you <b>both</b> win GTD. {won && "You can still play to help a friend."}</li>
       </ul>
-      <div className="rush-actions">
-        <button className="lab-btn big" onClick={create} disabled={busy}>{busy ? "Creating…" : "Create a room"}</button>
+      <div className="row-actions">
+        <button className="btn btn-lg" onClick={create} disabled={busy}>{busy ? "Creating…" : "Create a room"}</button>
         <form
           className="rush-join"
           onSubmit={(e) => {
@@ -135,11 +138,11 @@ function RushHome() {
             else setErr("Room codes are 6 letters/numbers.");
           }}
         >
-          <input value={join} onChange={(e) => setJoin(e.target.value)} placeholder="Room code" maxLength={8} aria-label="Room code" />
-          <button className="lab-btn ghost" type="submit">Join</button>
+          <input className="input" value={join} onChange={(e) => setJoin(e.target.value)} placeholder="Room code" maxLength={8} aria-label="Room code" />
+          <button className="btn btn-white" type="submit">Join</button>
         </form>
       </div>
-      {err && <p className="panel-note bad">{err}</p>}
+      {err && <p className="note bad">{err}</p>}
       <small className="muted">Voice chat is built in. Use headphones to avoid echo.</small>
       {wl && <WhitelistModal onClose={() => setWl(false)} />}
     </Card>
@@ -166,7 +169,8 @@ function RushRoom({ code }: { code: string }) {
   const hud = useRef<HTMLDivElement>(null);
   const voiceRef = useRef<Voice | null>(null);
   const latestSeats = useRef<[SeatView | null, SeatView | null]>([null, null]);
-  const [stageBanner, setStageBanner] = useState(false);
+  const [stageBanner, setStageBanner] = useState<{ n: number; of: number; stage: number } | null>(null);
+  const shownLeg = useRef(-1);
   useTick(200);
 
   // Connect once per room.
@@ -194,14 +198,9 @@ function RushRoom({ code }: { code: string }) {
             const name = latestSeats.current[who]?.handle;
             flash(who === c!.seat ? pick(YOU_DIED) : `💀 @${name ?? "your partner"} ${pick(THEY_DIED)}`);
           }
-          if (e === "checkpoint") { play("purchase"); flash("Checkpoint! ⚑"); }
-          if (e === "stage") {
-            play("levelup");
-            setStageBanner(true);
-            setTimeout(() => setStageBanner(false), 3200);
-          }
+          if (e === "stage") play("levelup");
           if (e === "trap:runaway") flash("The exit… ran away?! 🏃");
-          if (e === "trap:invisible") flash("Wait — there's a block there? 👀");
+          if (e === "trap:invisible") flash("Wait, there's a block there? 👀");
         },
         onWon: (m) => {
           play("claim");
@@ -245,6 +244,7 @@ function RushRoom({ code }: { code: string }) {
   const me = client ? seats[client.seat] : null;
   const partner = client ? seats[client.seat === 0 ? 1 : 0] : null;
   const names = useMemo<[string, string]>(() => [seats[0]?.handle ?? "P1", seats[1]?.handle ?? "P2"], [seats]);
+  const levels = useMemo<[number, number]>(() => [seats[0]?.level ?? 3, seats[1]?.level ?? 3], [seats]);
   const invite = `${window.location.origin}/rush/${code}`;
   const voice = voiceRef.current;
   void voiceTick;
@@ -265,21 +265,26 @@ function RushRoom({ code }: { code: string }) {
   }
 
   const onFrame = useCallback((w: World) => {
+    // a banner with the stage's name each time a new stage starts
+    if (w.status === "playing" && w.leg !== shownLeg.current) {
+      shownLeg.current = w.leg;
+      setStageBanner({ n: w.leg + 1, of: w.run.length, stage: w.stage });
+      setTimeout(() => setStageBanner(null), 3200);
+    }
     if (!hud.current) return;
     const s = Math.floor(w.stageTick / 60);
     const left = Math.max(0, 600 - s);
-    const st = STAGE_INFO.stages[w.stage];
-    hud.current.textContent = `Stage ${w.stage + 1}/${STAGE_INFO.stages.length} · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} · ☠ ${w.deaths} · ⚑ ${w.checkpoint}/${st?.checkpoints ?? 0}`;
+    hud.current.textContent = `Stage ${w.leg + 1}/${w.run.length} · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} · ☠ ${w.deaths}`;
   }, []);
 
   if (fatal) {
     return (
       <Card>
         <h2>Can't join this room</h2>
-        <p className="panel-note bad">{fatal}</p>
-        <div className="rush-actions">
-          <button className="lab-btn" onClick={() => window.location.reload()}>Try again</button>
-          <Link className="lab-btn ghost" to="/rush">New room</Link>
+        <p className="note bad">{fatal}</p>
+        <div className="row-actions">
+          <button className="btn" onClick={() => window.location.reload()}>Try again</button>
+          <Link className="btn btn-white" to="/rush">New room</Link>
         </div>
       </Card>
     );
@@ -291,7 +296,7 @@ function RushRoom({ code }: { code: string }) {
   return (
     <>
       {!inGame && (
-        <Card>
+        <Card wide>
           <span className="eyebrow">Room {code}</span>
           <h2>{partner ? "Both here — ready up!" : "Invite your partner"}</h2>
           <div className="rush-seats">
@@ -302,10 +307,10 @@ function RushRoom({ code }: { code: string }) {
 
           {!partner && (
             <div className="rush-invite">
-              <div className="ref-row dark">
+              <div className="copy-row">
                 <input readOnly value={invite} onFocus={(e) => e.currentTarget.select()} />
                 <button
-                  className="mini-btn"
+                  className="btn btn-sm"
                   onClick={async () => {
                     try { await navigator.clipboard.writeText(invite); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* no-op */ }
                   }}
@@ -314,7 +319,7 @@ function RushRoom({ code }: { code: string }) {
                 </button>
               </div>
               <a
-                className="lab-btn ghost"
+                className="btn btn-white"
                 target="_blank"
                 rel="noopener noreferrer"
                 href={`https://x.com/intent/tweet?text=${encodeURIComponent(`Need a partner for Reptile Rush 🦎🪢 Join my room → ${invite}`)}`}
@@ -325,30 +330,30 @@ function RushRoom({ code }: { code: string }) {
             </div>
           )}
 
-          <div className="rush-actions">
-            <button className={`lab-btn ghost ${voice?.micOn ? "is-on" : ""}`} onClick={toggleVoice}>
+          <div className="row-actions">
+            <button className={`btn btn-white ${voice?.micOn ? "is-on" : ""}`} onClick={toggleVoice}>
               {voice?.micOn ? "🎙 Leave voice" : "🎙 Join voice"}
             </button>
             {voice?.micOn && (
-              <button className="lab-btn ghost" onClick={() => voice.setMuted(!voice.muted)}>{voice.muted ? "Unmute" : "Mute"}</button>
+              <button className="btn btn-white" onClick={() => voice.setMuted(!voice.muted)}>{voice.muted ? "Unmute" : "Mute"}</button>
             )}
-            {voice?.needsTap && <button className="lab-btn ghost" onClick={() => voice.resumeAudio()}>🔊 Tap to hear partner</button>}
+            {voice?.needsTap && <button className="btn btn-white" onClick={() => voice.resumeAudio()}>🔊 Tap to hear partner</button>}
             <button
-              className={`lab-btn big ${me?.ready ? "ghost" : ""}`}
+              className={`btn btn-lg ${me?.ready ? "btn-white" : ""}`}
               disabled={!partner}
               onClick={() => { play("select"); client?.ready(!me?.ready); }}
             >
               {!partner ? "Waiting for partner…" : me?.ready ? (partner.ready ? "Starting…" : "Waiting for partner…") : "I'm ready"}
             </button>
           </div>
-          {note && <p className="panel-note">{note}</p>}
+          {note && <p className="note">{note}</p>}
           <button className="link-btn" onClick={() => navigate("/rush")}>Leave room</button>
         </Card>
       )}
 
       {inGame && client && (
         <div className="rush-play">
-          <RushGame client={client} names={names} onFrame={onFrame} />
+          <RushGame client={client} names={names} levels={levels} onFrame={onFrame} />
           <div className="rush-hud">
             <button className="hud-exit" aria-label="Leave match" onClick={() => { if (window.confirm("Leave this match? Your partner will be sent back to the lobby.")) navigate("/rush"); }}>×</button>
             <span ref={hud} className="rush-hud-text" />
@@ -360,11 +365,11 @@ function RushRoom({ code }: { code: string }) {
           <div className="rush-keys">A/D move · W/Space jump · S/Shift anchor · anchor + jump = reel</div>
           {status === "countdown" && <div className="rush-countdown" key={cdLeft}>{cdLeft || "GO!"}</div>}
           {paused && <div className="rush-banner">Partner disconnected — waiting up to 60s…</div>}
-          {stageBanner && (
-            <div className="rush-stage-banner">
-              <small>Stage 2</small>
-              <b>{STAGE_INFO.stages[1].name}</b>
-              <span>{STAGE_INFO.stages[1].tagline} 😈</span>
+          {stageBanner && status === "playing" && (
+            <div className="rush-stage-banner" key={stageBanner.n}>
+              <small>Stage {stageBanner.n} of {stageBanner.of}</small>
+              <b>{STAGE_INFO.stages[stageBanner.stage]?.name}</b>
+              <span>{STAGE_INFO.stages[stageBanner.stage]?.tagline}</span>
             </div>
           )}
           {note && <div className="rush-toast">{note}</div>}
@@ -372,30 +377,30 @@ function RushRoom({ code }: { code: string }) {
 
           {result && (
             <div className="modal-scrim">
-              <div className="evolved-card">
+              <div className="modal card center">
                 {result.kind === "won" ? (
                   <>
-                    <span className="eyebrow">Stage cleared</span>
-                    <div className="rush-duo"><Reptile level={4} size={110} /><Reptile level={4} size={110} /></div>
+                    <span className="eyebrow">Run cleared</span>
+                    <Duo level={me?.level ?? 3} size={100} />
                     <h2>{result.youWon ? "GTD unlocked! 👑" : "Cleared!"}</h2>
                     <p>
                       {Math.floor(result.ms / 60000)}:{String(Math.floor((result.ms % 60000) / 1000)).padStart(2, "0")} · {result.deaths} falls
                       {partner ? ` · with @${partner.handle}` : ""}
                     </p>
-                    {result.error && <p className="panel-note bad">{result.error}</p>}
+                    {result.error && <p className="note bad">{result.error}</p>}
                     {result.youWon && (
-                      <button className="lab-btn big" onClick={() => setWl(true)}>
+                      <button className="btn btn-lg btn-block btn-gold" onClick={() => setWl(true)}>
                         {state?.allocation?.tier === "gtd" ? "View GTD spot" : "Submit wallet for GTD"}
                       </button>
                     )}
-                    <button className="lab-btn ghost" onClick={() => client.again()}>Play again</button>
+                    <button className="btn btn-white btn-block" onClick={() => client.again()}>Play again</button>
                   </>
                 ) : (
                   <>
                     <span className="eyebrow">Time's up</span>
                     <h2>So close</h2>
-                    <p>10 minutes ran out on this stage. Talk it through — you'll restart from the stage you reached.</p>
-                    <button className="lab-btn big" onClick={() => client.again()}>Try again</button>
+                    <p>10 minutes ran out on this stage. Talk it through. You'll pick up from the stage you reached.</p>
+                    <button className="btn btn-lg btn-block" onClick={() => client.again()}>Try again</button>
                   </>
                 )}
               </div>
@@ -421,7 +426,7 @@ function SeatCard({ seat, you, speaking }: { seat: SeatView | null; you: boolean
   return (
     <div className={`seat ${seat.ready ? "is-ready" : ""} ${!seat.connected ? "is-away" : ""}`}>
       <div className={`seat-avatar ${speaking ? "speaking" : ""}`}>
-        {seat.avatar_url ? <img src={seat.avatar_url} alt="" /> : <Reptile level={seat.level} size={56} />}
+        {seat.avatar_url ? <img src={seat.avatar_url} alt="" /> : <Gecko level={seat.level} size={56} />}
       </div>
       <b>@{seat.handle}{you ? " (you)" : ""}</b>
       <small>Lv {seat.level} · {levelName(seat.level)}{seat.won_before ? " · GTD ✓" : ""}</small>

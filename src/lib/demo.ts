@@ -169,20 +169,15 @@ export const demoApi: Api = {
     db.level += 1;
     save(); return { new_level: db.level, state: state() };
   },
-  async createWalletChallenge(address) {
-    await wait();
-    if (!/^0x[0-9a-fA-F]{40}$/.test(address)) fail("That is not a valid EVM address");
-    db.wallet = null;
-    return { challenge_id: address.toLowerCase(), message: `Reptilio wallet verification\n\nWallet: ${address.toLowerCase()}\n(demo mode — nothing is checked)` };
-  },
-  async verifyWallet(challengeId) { await wait(500); db.wallet = challengeId; save(); },
-  async claimWhitelist() {
-    await wait();
-    if (!db.wallet) fail("Verify a wallet first");
+  async submitWallet(address) {
+    await wait(500);
+    const norm = address.trim().toLowerCase();
+    if (!/^0x[0-9a-f]{40}$/.test(norm)) fail("That is not a valid EVM wallet address (0x followed by 40 characters)");
     const tier = db.rushWon ? "gtd" : db.level >= 3 ? "fcfs" : fail("Reach Level 3 (Hunter) to unlock the whitelist");
+    db.wallet = norm;
     if (!db.allocation || (db.allocation.tier === "fcfs" && tier === "gtd")) {
-      db.allocation = { tier, number: tier === "gtd" ? 37 : 412, wallet: db.wallet, claimed_at: new Date().toISOString() };
-    }
+      db.allocation = { tier, number: tier === "gtd" ? 37 : 412, wallet: norm, claimed_at: new Date().toISOString() };
+    } else db.allocation.wallet = norm;
     save(); return state();
   },
   async leaderboard() {

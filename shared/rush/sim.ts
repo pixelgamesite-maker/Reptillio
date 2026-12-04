@@ -9,10 +9,11 @@
  *  - REEL: while anchored, hold JUMP to pull your partner in.
  *  - You can land on your partner's head (one-way) to reach higher ledges.
  *  - Plates (a, b) hold gates (A, B) open while someone stands on them.
- *  - Spikes / falling out = both respawn at the last checkpoint.
- *  - Both inside the exit = stage cleared → next stage; clear the last = win.
+ *  - Spikes / falling out / a fake exit = both restart the stage (no checkpoints).
+ *  - Both inside the exit = stage cleared → next stage of the run; clear the last = win.
+ *  - A run is a few stages drawn at random (World.run) so nobody can memorise it.
  *  - Troll traps (collapsing floors, pop-up spikes, fake/invisible blocks,
- *    a runaway exit) — see stage.ts. Their state lives in World.traps, so the
+ *    timed pulse spikes, a runaway exit, fake exits) — see stage.ts. Their state lives in World.traps, so the
  *    server decides when they fire, exactly like everything else.
  */
 import { STAGES, type Rect, type Stage } from "./stage";
@@ -72,19 +73,20 @@ export type Status = "playing" | "won" | "timeout";
 
 export type World = {
   tick: number; // total ticks this run
-  stage: number; // index into STAGES
+  run: number[]; // the stages this match plays (indices into STAGES)
+  leg: number; // position in run
+  stage: number; // index into STAGES (= run[leg])
   stageTick: number; // ticks since this stage started (traps + time limit use this)
   /** per trap: stageTick it fired at, or -1 */
   traps: number[];
   players: [Player, Player];
   rope: number;
-  checkpoint: number; // index into stage.checkpoints (0 = spawn)
   deaths: number;
   open: number; // bitmask of open gate letters (bit 0 = A)
   status: Status;
 };
 
-/** "death:0" / "death:1" (who fell for it), "checkpoint", "stage", "trap:<kind>", "win", "timeout" */
+/** "death:0" / "death:1" (who fell for it), "stage", "trap:<kind>", "win", "timeout" */
 export type SimEvent = string;
 
 // ── stage helpers ──────────────────────────────────────────────────────
@@ -101,6 +103,7 @@ const inRect = (r: Rect, tx: number, ty: number) => tx >= r.x0 && tx <= r.x1 && 
 /** Has trap i fired long enough ago to be "on"? */
 function trapOn(s: Stage, w: World, i: number) {
   const t = s.traps[i];
+  if (t.kind === "pulse") return (w.stageTick + t.offset) % t.period < t.on;
   const at0 = w.traps[i] ?? -1;
   if (at0 < 0) return false;
   return w.stageTick - at0 >= ("delay" in t ? t.delay : 0);
@@ -117,7 +120,7 @@ function solidAt(s: Stage, w: World, tx: number, ty: number) {
     const t = s.traps[ti];
     if (t.kind === "collapse") return !trapOn(s, w, ti);
     if (t.kind === "invisible") return true;
-    if (t.kind === "spikes") return false;
+    if (t.kind === "spikes" || t.kind === "pulse") return false;
   }
   const c = at(s, tx, ty);
   if (c === "#") return true;
@@ -201,9 +204,18 @@ export function currentExit(s: Stage, w: World): Rect {
 
 /** Is tile (tx,ty) deadly right now? */
 export function spikeAt(s: Stage, w: World, tx: number, ty: number) {
-  if (at(s, tx, ty) === "^") return true;
+  const c = at(s, tx, ty);
+  if (c === "^" || c === "X") return true;
   const ti = trapIndex(s, tx, ty);
-  return ti >= 0 && s.traps[ti].kind === "spikes" && trapOn(s, w, ti);
+  if (ti < 0) return false;
+  const k = s.traps[ti].kind;
+  return (k === "spikes" || k === "pulse") && trapOn(s, w, ti);
+}
+
+/** Ticks until a pulse trap switches on (0 while it's on). For drawing the warning. */
+export function pulseIn(t: Extract<Stage["traps"][number], { kind: "pulse" }>, stageTick: number) {
+  const ph = (stageTick + t.offset) % t.period;
+  return ph < t.on ? 0 : t.period - ph;
 }
 
 export { trapOn };
@@ -228,8 +240,8 @@ function tryMantle(s: Stage, w: World, p: Player, dir: number) {
 }
 
 // ── world lifecycle ────────────────────────────────────────────────────
-function placeAt(s: Stage, idx: number): [Player, Player] {
-  const c = idx === 0 ? s.spawn : s.checkpoints[idx - 1];
+function placeAt(s: Stage): [Player, Player] {
+  const c = s.spawn;
   const mk = (cx: number): Player => ({
     x: cx - PHYS.w / 2,
     y: c.ty * TILE + TILE - PHYS.h - 0.001,
@@ -239,16 +251,18 @@ function placeAt(s: Stage, idx: number): [Player, Player] {
   return [mk(base - 14), mk(base + 14)];
 }
 
-export function newWorld(stage = 0): World {
+/** A fresh world for a run of stages (default: just the first stage), starting at leg `leg`. */
+export function newWorld(run: number[] = [0], leg = 0): World {
+  const stage = run[leg] ?? 0;
   const s = STAGES[stage];
   return {
-    tick: 0, stage, stageTick: 0, traps: s.traps.map(() => -1),
-    players: placeAt(s, 0), rope: PHYS.ropeMax, checkpoint: 0, deaths: 0, open: 0, status: "playing",
+    tick: 0, run: [...run], leg, stage, stageTick: 0, traps: s.traps.map(() => -1),
+    players: placeAt(s), rope: PHYS.ropeMax, deaths: 0, open: 0, status: "playing",
   };
 }
 
 export function cloneWorld(w: World): World {
-  return { ...w, traps: [...w.traps], players: [{ ...w.players[0] }, { ...w.players[1] }] };
+  return { ...w, run: w.run, traps: [...w.traps], players: [{ ...w.players[0] }, { ...w.players[1] }] };
 }
 
 // ── one fixed step ─────────────────────────────────────────────────────
@@ -368,6 +382,7 @@ export function step(w: World, inputs: [Input, Input], events?: SimEvent[]): Wor
   s.traps.forEach((t, i) => {
     if (w.traps[i] >= 0) return;
     let fire = false;
+    if (t.kind === "pulse") return;
     if (t.kind === "collapse" && t.plate) fire = (pressed & plateBit(t.plate)) !== 0;
     else if (t.kind === "invisible") {
       // revealed by bumping/standing on it (box grown by 3px touches the tiles)
@@ -382,7 +397,7 @@ export function step(w: World, inputs: [Input, Input], events?: SimEvent[]): Wor
     }
   });
 
-  // 6. Hazards, checkpoints, exit
+  // 6. Hazards, exit
   let died = -1;
   ps.forEach((p, i) => {
     if (died >= 0) return;
@@ -391,11 +406,12 @@ export function step(w: World, inputs: [Input, Input], events?: SimEvent[]): Wor
   });
   if (died >= 0) {
     w.deaths++;
-    w.players = placeAt(s, w.checkpoint);
+    w.players = placeAt(s); // no checkpoints: back to the start of the stage
     // carry jump counters across the respawn so stale presses aren't replayed
     w.players[0].lastJp = ps[0].lastJp;
     w.players[1].lastJp = ps[1].lastJp;
     w.rope = PHYS.ropeMax;
+    w.open = 0;
     // collapses + pop-up spikes re-arm (you know where they are now);
     // revealed blocks and a moved exit stay as they are
     s.traps.forEach((t, i) => {
@@ -403,30 +419,20 @@ export function step(w: World, inputs: [Input, Input], events?: SimEvent[]): Wor
     });
     events?.push(`death:${died}`);
   } else {
-    for (const p of ps) {
-      const hit = boxTouches(s, p.x, p.y, (c) => c === "C");
-      if (hit) {
-        const idx = s.checkpoints.findIndex((c) => c.tx === hit.tx && c.ty === hit.ty) + 1;
-        if (idx > w.checkpoint) {
-          w.checkpoint = idx;
-          events?.push("checkpoint");
-        }
-      }
-    }
     const ex = currentExit(s, w);
     const inExit = (p: Player) => boxAny(p.x, p.y, 4, (tx, ty) => inRect(ex, tx, ty));
     if (inExit(ps[0]) && inExit(ps[1])) {
-      if (w.stage < STAGES.length - 1) {
-        // next stage
-        const next = STAGES[w.stage + 1];
+      if (w.leg < w.run.length - 1) {
+        // next stage of the run
+        w.leg++;
+        w.stage = w.run[w.leg];
+        const next = STAGES[w.stage];
         const keep = [ps[0].lastJp, ps[1].lastJp];
-        w.stage++;
         w.stageTick = -1; // becomes 0 below
         w.traps = next.traps.map(() => -1);
-        w.checkpoint = 0;
         w.open = 0;
         w.rope = PHYS.ropeMax;
-        w.players = placeAt(next, 0);
+        w.players = placeAt(next);
         w.players[0].lastJp = keep[0];
         w.players[1].lastJp = keep[1];
         events?.push("stage");
@@ -463,7 +469,7 @@ export function packWorld(w: World): unknown[] {
     (p.grounded ? 1 : 0) | (p.anchored ? 2 : 0) | (p.jumping ? 4 : 0) | (p.facing < 0 ? 8 : 0),
     r2(p.coyote), r2(p.buffer), p.lastJp, 0,
   ];
-  return [w.tick, pp(w.players[0]), pp(w.players[1]), r2(w.rope), w.checkpoint, w.deaths, w.open, w.status, w.stage, w.stageTick, w.traps];
+  return [w.tick, pp(w.players[0]), pp(w.players[1]), r2(w.rope), w.leg, w.deaths, w.open, w.status, w.stage, w.stageTick, w.traps, w.run];
 }
 
 export function unpackWorld(a: unknown[]): World {
@@ -476,12 +482,13 @@ export function unpackWorld(a: unknown[]): World {
     tick: a[0] as number,
     players: [up(a[1] as PackedPlayer), up(a[2] as PackedPlayer)],
     rope: a[3] as number,
-    checkpoint: a[4] as number,
+    leg: (a[4] as number) ?? 0,
     deaths: a[5] as number,
     open: a[6] as number,
     status: a[7] as Status,
     stage: (a[8] as number) ?? 0,
     stageTick: (a[9] as number) ?? 0,
     traps: [...((a[10] as number[]) ?? [])],
+    run: [...((a[11] as number[]) ?? [(a[8] as number) ?? 0])],
   };
 }

@@ -1,3 +1,4 @@
+import { randomRun } from "../../shared/rush/stage";
 import { DT, NO_INPUT, decodeInput, newWorld, packWorld, step, type Input, type SimEvent, type World } from "../../shared/rush/sim";
 import { COUNTDOWN_MS, RECONNECT_GRACE_MS, SNAPSHOT_EVERY, type ClientMsg, type RoomStatus, type SeatView, type ServerMsg } from "../../shared/rush/protocol";
 import { playerFromToken, recordWin, type Env, type PlayerInfo } from "./env";
@@ -32,8 +33,9 @@ export class RushRoom {
   private acc = 0;
   private startedAt = 0;
   private pausedSince = 0;
-  /** After a timeout, the same duo restarts at the stage they reached. */
-  private resumeStage = 0;
+  /** After a timeout, the same duo replays the same run from the stage they reached. */
+  private resumeRun: number[] = [];
+  private resumeLeg = 0;
   private resumePair = "";
 
   constructor(private state: DurableObjectState, private env: Env) {}
@@ -245,7 +247,8 @@ export class RushRoom {
       if (now >= this.countdownEnd) {
         this.status = "playing";
         const pair = this.pairKey();
-        this.world = newWorld(pair === this.resumePair ? this.resumeStage : 0);
+        // every new match draws a fresh random run of stages
+        this.world = pair === this.resumePair && this.resumeRun.length ? newWorld(this.resumeRun, this.resumeLeg) : newWorld(randomRun());
         for (const s of this.seats) if (s) { s.input = { ...NO_INPUT, jp: s.input.jp }; }
         // jump counters persist per socket; start the world in sync with them
         if (this.world && this.seats[0] && this.seats[1]) {
@@ -292,7 +295,8 @@ export class RushRoom {
     if (this.world.status === "won") void this.finishWon();
     else if (this.world.status === "timeout") {
       this.status = "timeout";
-      this.resumeStage = this.world.stage;
+      this.resumeRun = this.world.run;
+      this.resumeLeg = this.world.leg;
       this.resumePair = this.pairKey();
       this.sendSnapshot();
       this.broadcast({ t: "timeout" });
@@ -303,7 +307,8 @@ export class RushRoom {
   private async finishWon() {
     if (this.status !== "playing" || !this.world) return;
     this.status = "won";
-    this.resumeStage = 0;
+    this.resumeRun = [];
+    this.resumeLeg = 0;
     this.sendSnapshot();
     const ms = Math.round((this.world.tick / 60) * 1000);
     const deaths = this.world.deaths;

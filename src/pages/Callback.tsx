@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { takeNext } from "../hooks/useAuth";
-import { Reptile } from "../components/Reptile";
+import { Gecko } from "../components/Gecko";
 
 /**
  * /callback — X sends the player back here with a one-time ?code=.
@@ -83,19 +83,16 @@ export default function Callback() {
   }, [navigate]);
 
   return (
-    <div className="paper-page">
-      <div className="paper-bg" aria-hidden="true" />
-      <div className="callback">
-        <Reptile level={1} size={180} className="bob" />
-        {error ? (
-          <>
-            <p className="callback-err">{error}</p>
-            <button className="kraft-btn" onClick={() => navigate("/", { replace: true })}>Back to start</button>
-          </>
-        ) : (
-          <h2>Incubating your egg…</h2>
-        )}
-      </div>
+    <div className="center-fill full">
+      <Gecko level={1} size={150} animated />
+      {error ? (
+        <>
+          <p className="note bad">{error}</p>
+          <button className="btn" onClick={() => navigate("/", { replace: true })}>Back to start</button>
+        </>
+      ) : (
+        <h2>Incubating your egg…</h2>
+      )}
     </div>
   );
 }

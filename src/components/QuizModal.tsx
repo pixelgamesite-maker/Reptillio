@@ -87,7 +87,7 @@ export function QuizModal({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="modal-scrim" onClick={(e) => e.target === e.currentTarget && canClose && onClose()}>
-      <div className={`quiz-card phase-${phase}`} role="dialog" aria-modal="true" aria-label="Crypto history quiz">
+      <div className={`modal card quiz phase-${phase}`} role="dialog" aria-modal="true" aria-label="Crypto history quiz">
         {canClose && (
           <button className="modal-x" onClick={onClose} aria-label="Close">×</button>
         )}
@@ -95,14 +95,14 @@ export function QuizModal({ onClose }: { onClose: () => void }) {
         {phase === "ready" && (
           <div className="quiz-ready">
             <span className="eyebrow">Crypto History Quiz</span>
-            <h2>Ready, specimen?</h2>
+            <h2>Ready?</h2>
             <ul className="quiz-rules">
               <li><b>1</b> question on crypto & NFT history</li>
               <li><b>4</b> options — only one is right</li>
               <li><b>{seconds}s</b> on the clock once you start</li>
               <li><b>+{reward}</b> DNA if you get it right</li>
             </ul>
-            <button className="lab-btn big" onClick={start}>I'm ready</button>
+            <button className="btn btn-lg btn-block" onClick={start}>I'm ready</button>
             <small className="muted">The timer starts the moment you press ready.</small>
           </div>
         )}
@@ -155,13 +155,13 @@ export function QuizModal({ onClose }: { onClose: () => void }) {
                 <h3>{result.correct ? "Correct!" : result.timed_out ? "Time's up" : "Not quite"}</h3>
                 <p>
                   {result.reward > 0 ? (
-                    <span className="dna-chip big"><DnaIcon size={16} /> +{result.reward} DNA</span>
+                    <span className="tag tag-gold big"><DnaIcon size={16} /> +{result.reward} DNA</span>
                   ) : (
                     "No DNA this round."
                   )}
                 </p>
                 <small className="muted">Next quiz in {Math.round((state?.config.quiz_cooldown_minutes ?? 300) / 60)} hours.</small>
-                <button className="lab-btn" onClick={onClose}>Back to the Lab</button>
+                <button className="btn btn-block" onClick={onClose}>Done</button>
               </div>
             )}
           </>
@@ -170,8 +170,8 @@ export function QuizModal({ onClose }: { onClose: () => void }) {
         {phase === "error" && (
           <div className="quiz-ready">
             <h2>Hold on</h2>
-            <p className="panel-note bad">{err}</p>
-            <button className="lab-btn" onClick={onClose}>Close</button>
+            <p className="note bad">{err}</p>
+            <button className="btn btn-block" onClick={onClose}>Close</button>
           </div>
         )}
       </div>

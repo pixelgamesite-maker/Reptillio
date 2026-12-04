@@ -2,10 +2,10 @@
  * End-to-end network test against a local server:
  *   npx wrangler dev --var DEV_AUTH:true --port 8787   (in another terminal)
  *   npx tsx test/net.test.ts
- * Two bot clients join a room, ready up, and play the full stage over
+ * Two bot clients join a room, ready up, and play the full random run over
  * WebSockets using only button presses. The server must declare the win.
  */
-import { COOP } from "../../shared/rush/bot";
+import { runPhases, type Phase } from "../../shared/rush/bot";
 import { encodeInput, unpackWorld, type World } from "../../shared/rush/sim";
 import type { ServerMsg } from "../../shared/rush/protocol";
 
@@ -74,15 +74,17 @@ check(!!(await A.waitFor((m) => m.t === "room" && m.status === "playing", 6000))
 const jp = [0, 0];
 let seq = 0;
 let phase = 0;
+let COOP: Phase[] | null = null;
 let phaseStart = Date.now();
 const started = Date.now();
 const clients = [A, B].sort((x, y) => x.seat - y.seat);
 let won: ServerMsg | null = null;
-while (Date.now() - started < 120_000) {
+while (Date.now() - started < 240_000) {
   won = A.inbox.find((m) => m.t === "won") ?? null;
   if (won) break;
   const w = A.world;
-  if (w && phase < COOP.length) {
+  if (w && !COOP) COOP = runPhases(w.run);
+  if (w && COOP && phase < COOP.length) {
     const r = COOP[phase].run(w, (Date.now() - phaseStart) / 1000);
     if (r === "done") { phase++; phaseStart = Date.now(); continue; }
     r.forEach((c, i) => {
@@ -94,7 +96,7 @@ while (Date.now() - started < 120_000) {
   await sleep(16);
 }
 const deaths = A.world?.deaths ?? -1;
-check(!!won && won.t === "won" && won.you_won, `server declared the win (${won && won.t === "won" ? `${(won.ms / 1000).toFixed(1)}s, ${won.deaths} deaths` : `stuck in phase ${phase}: ${COOP[phase]?.name}, deaths ${deaths}`})`);
+check(!!won && won.t === "won" && won.you_won, `server declared the win (${won && won.t === "won" ? `${(won.ms / 1000).toFixed(1)}s, ${won.deaths} deaths` : `stuck in phase ${phase}: ${COOP?.[phase]?.name}, deaths ${deaths}`})`);
 
 A.send({ t: "leave" }); B.send({ t: "leave" });
 await sleep(200);

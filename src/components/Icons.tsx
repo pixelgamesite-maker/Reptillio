@@ -1,4 +1,4 @@
-/** Small stroke icons, drawn to match the hand-made card style. */
+/** Small stroke icons (2.2px, round) that sit next to the bold-outline UI. */
 type P = { size?: number; className?: string };
 const base = (size = 22) => ({
   width: size,
@@ -6,7 +6,7 @@ const base = (size = 22) => ({
   viewBox: "0 0 24 24",
   fill: "none",
   stroke: "currentColor",
-  strokeWidth: 2,
+  strokeWidth: 2.2,
   strokeLinecap: "round" as const,
   strokeLinejoin: "round" as const,
   "aria-hidden": true,
@@ -40,8 +40,9 @@ export const LockIcon = ({ size, className }: P) => (
 
 export const DnaIcon = ({ size, className }: P) => (
   <svg {...base(size)} className={className}>
-    <path d="M7 3c0 6 10 6 10 12s-10 6-10 6M17 3c0 6-10 6-10 12" />
-    <path d="M8.5 7h7M8.5 17h7M10 12h4" />
+    <path d="M7 3c0 4.5 10 4.5 10 9s-10 4.5-10 9" />
+    <path d="M17 3c0 4.5-10 4.5-10 9s10 4.5 10 9" />
+    <path d="M8.6 5.5h6.8M8.6 18.5h6.8" />
   </svg>
 );
 
@@ -91,5 +92,25 @@ export const RopeIcon = ({ size, className }: P) => (
     <circle cx="18.5" cy="7" r="2.5" />
     <path d="M8 7.5c2 6 6 6 8 0" />
     <path d="M4 20l1.5-10.5M20 20l-1.5-10.5" />
+  </svg>
+);
+
+export const TrophyIcon = ({ size, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <path d="M8 4h8v5a4 4 0 0 1-8 0V4Z" />
+    <path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8.5 20h7M10 17h4" />
+  </svg>
+);
+
+export const WalletIcon = ({ size, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <rect x="3" y="6" width="18" height="13" rx="2.5" />
+    <path d="M3 9.5h18M16 14h2" />
+  </svg>
+);
+
+export const StarIcon = ({ size, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9L12 3.5Z" />
   </svg>
 );

@@ -104,7 +104,6 @@ ok(!!(await err("B", `insert into dna_ledger (user_id, amount, kind, source) val
 ok(!!(await err("B", `update profiles set level = 6 where id = $1`, [ids.B])) || (await sup(`select level from profiles where id=$1`, [ids.B]))[0].level === 2, "direct level update blocked");
 ok(/permission denied/.test(await err("B", `select award_dna($1, 9999, 'x', 'y', 'z')`, [ids.B])), "award_dna not callable");
 ok(/permission denied/.test(await err("B", `select player_state($1)`, [ids.A])), "can't read others' state");
-ok(/permission denied/.test(await err("B", `select link_verified_wallet(gen_random_uuid())`)), "link_verified_wallet service-only");
 ok(/Admins only/.test(await err("B", `select admin_adjust_dna($1, 5000, 'gift')`, [ids.B])), "admin fns need admin");
 ok((await as("B", `select count(*)::int n from profiles`))[0].n === 1, "profiles: only own row visible");
 
@@ -114,17 +113,17 @@ await as("A", `select admin_adjust_dna($1, 2000, 'test grant')`, [ids.B]);
 ok((await sup(`select count(*)::int n from admin_audit_logs`))[0].n === 1, "admin action audited");
 await as("B", `select purchase_item('dna_capsule')`); await as("B", `select evolve()`);
 ok((await st("B")).profile.level === 3, "B reached Hunter (Level 3)");
-ok(/Verify a wallet/.test(await err("B", `select claim_whitelist()`)), "claim needs verified wallet");
-ok(/valid EVM/.test(await err("B", `select create_wallet_challenge('0x123')`)), "bad address rejected");
-const ch = (await as("B", `select create_wallet_challenge('0xAbCdEf0123456789abcdef0123456789ABCDEF01') r`))[0].r;
-ok(ch.message.includes("RPT-00002") && ch.message.includes("0xabcdef0123456789abcdef0123456789abcdef01"), "challenge message ok");
-await db.exec(`set role service_role`); await db.query(`select link_verified_wallet($1)`, [ch.challenge_id]); await db.exec(`reset role`);
-let e = null; try { await db.query(`select link_verified_wallet($1)`, [ch.challenge_id]); } catch (x) { e = x.message; }
-ok(/already used/.test(e), "challenge single-use");
-s = (await as("B", `select claim_whitelist() s`))[0].s;
-ok(s.allocation.tier === "fcfs" && s.allocation.number === 1, "FCFS #1 claimed at Level 3");
+ok(/Reach Level/.test(await err("A", `select submit_wallet('0x1111111111111111111111111111111111111111')`)), "wallet box locked below Level 3");
+ok(/valid EVM/.test(await err("B", `select submit_wallet('0x123')`)), "bad address rejected");
+ok(/valid EVM/.test(await err("B", `select submit_wallet('hello')`)), "junk rejected");
+let e = null;
+s = (await as("B", `select submit_wallet(' 0xAbCdEf0123456789abcdef0123456789ABCDEF01 ') s`))[0].s;
+ok(s.allocation.tier === "fcfs" && s.allocation.number === 1 && s.wallet === "0xabcdef0123456789abcdef0123456789abcdef01", "FCFS #1 claimed at Level 3 by pasting a wallet");
+s = (await as("B", `select submit_wallet('0xabcdef0123456789abcdef0123456789abcdef02') s`))[0].s;
+ok(s.allocation.number === 1 && s.allocation.wallet === "0xabcdef0123456789abcdef0123456789abcdef02", "re-submitting changes the wallet, keeps the spot");
+s = (await as("B", `select submit_wallet('0xabcdef0123456789abcdef0123456789abcdef01') s`))[0].s;
 for (const item of ["ancient_scale", "mutation_core", "evolution_catalyst"]) { await as("B", `select purchase_item($1)`, [item]); await as("B", `select evolve()`); }
-s = (await as("B", `select claim_whitelist() s`))[0].s;
+s = (await as("B", `select submit_wallet('0xabcdef0123456789abcdef0123456789abcdef01') s`))[0].s;
 ok(s.profile.level === 6 && s.allocation.tier === "fcfs", "Apex alone does NOT give GTD");
 ok(/already Apex/.test(await err("B", `select evolve()`)), "no level 7");
 
@@ -149,28 +148,25 @@ ok(/two different/.test(e), "can't win with yourself");
 await db.exec(`reset role`);
 s = await st("B");
 ok(s.rush && s.rush.won && s.rush.partner === "playerC", "player state shows Rush win + partner");
-s = (await as("B", `select claim_whitelist() s`))[0].s;
+s = (await as("B", `select submit_wallet('0xabcdef0123456789abcdef0123456789abcdef01') s`))[0].s;
 ok(s.allocation.tier === "gtd" && s.allocation.number === 1, "Rush winner upgrades FCFS → GTD #1");
 ok((await sup(`select count(*)::int n from whitelist_allocations where tier='fcfs'`))[0].n === 0, "FCFS slot released on upgrade");
-ok(/already linked/.test(await err("C", `select create_wallet_challenge('0xabcdef0123456789abcdef0123456789abcdef01')`)), "wallet can't be shared");
-const ch2 = (await as("C", `select create_wallet_challenge('0x1111111111111111111111111111111111111111') r`))[0].r;
-await db.query(`select link_verified_wallet($1)`, [ch2.challenge_id]);
-s = (await as("C", `select claim_whitelist() s`))[0].s;
+ok(/already submitted/.test(await err("C", `select submit_wallet('0xABCDEF0123456789abcdef0123456789abcdef01')`)), "wallet can't be shared");
+s = (await as("C", `select submit_wallet('0x1111111111111111111111111111111111111111') s`))[0].s;
 ok(s.allocation.tier === "gtd" && s.allocation.number === 2, "partner claims GTD directly (no FCFS first)");
 // FCFS cap still works for non-winners
 await sup(`update app_config set value = 1 where key='fcfs_limit'`);
 await as("A", `select admin_adjust_dna($1, 300, 'test')`, [ids.A]);
 await as("A", `select purchase_item('vitality_extract')`); await as("A", `select evolve()`);
 await as("A", `select purchase_item('dna_capsule')`); await as("A", `select evolve()`);
-const ch3 = (await as("A", `select create_wallet_challenge('0x2222222222222222222222222222222222222222') r`))[0].r;
-await db.query(`select link_verified_wallet($1)`, [ch3.challenge_id]);
-s = (await as("A", `select claim_whitelist() s`))[0].s;
+s = (await as("A", `select submit_wallet('0x2222222222222222222222222222222222222222') s`))[0].s;
 ok(s.allocation.tier === "fcfs", "non-winner at Level 3 gets FCFS");
 await sup(`update app_config set value = 0 where key='fcfs_limit'`);
 
 console.log("Cap + campaign end");
 await sup(`update app_config set value = extract(epoch from now())::bigint - 10 where key='campaign_ends_epoch'`);
 ok(/ended/.test(await err("C", `select daily_checkin()`)), "earning stops after campaign end");
+ok(/locked/.test(await err("C", `select submit_wallet('0x3333333333333333333333333333333333333333')`)), "wallet can't be changed after the campaign ends");
 
 console.log("Public reads");
 const lb = await as(null, `select * from get_leaderboard(10)`);
