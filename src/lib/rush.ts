@@ -103,6 +103,7 @@ export class RushClient {
   again() { this.send({ t: "again" }); }
   voice(on: boolean) { this.send({ t: "voice", on }); }
   setSkin(skin: string) { this.skin = skin; this.send({ t: "skin", skin }); }
+  restart() { this.send({ t: "restart" }); }
   signal(d: unknown) { this.send({ t: "sig", d }); }
 
   /** Called by the controls whenever buttons change. */
@@ -156,7 +157,7 @@ export class RushClient {
       }
       case "e":
         m.e.forEach((e) => {
-          if (e.startsWith("death")) this.lastDeathAt = performance.now();
+          if (e.startsWith("death") || e.startsWith("restart")) this.lastDeathAt = performance.now();
           this.l.onEvent?.(e);
         });
         break;

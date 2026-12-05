@@ -86,7 +86,7 @@ export type World = {
   status: Status;
 };
 
-/** "death:0" / "death:1" (who fell for it), "stage", "trap:<kind>", "win", "timeout" */
+/** "death:0" / "death:1" (who fell for it), "restart:0|1", "stage", "trap:<kind>", "win", "timeout" */
 export type SimEvent = string;
 
 // ── stage helpers ──────────────────────────────────────────────────────
@@ -251,6 +251,37 @@ function placeAt(s: Stage): [Player, Player] {
   return [mk(base - 14), mk(base + 14)];
 }
 
+/** Both players back to the start of the stage (no checkpoints). */
+function respawn(s: Stage, w: World) {
+  const ps = w.players;
+  w.players = placeAt(s);
+  // carry jump counters across the respawn so stale presses aren't replayed
+  w.players[0].lastJp = ps[0].lastJp;
+  w.players[1].lastJp = ps[1].lastJp;
+  w.rope = PHYS.ropeMax;
+  w.open = 0;
+  // collapses + pop-up spikes re-arm (you know where they are now);
+  // revealed blocks and a moved exit stay as they are
+  s.traps.forEach((t, i) => {
+    if (t.kind === "collapse" || t.kind === "spikes") w.traps[i] = -1;
+  });
+}
+
+/** Someone pressed "restart stage" (e.g. you got yourselves stuck). Not counted as a death. */
+export function restartStage(w: World, who: 0 | 1, events?: SimEvent[]) {
+  if (w.status !== "playing") return;
+  respawn(STAGES[w.stage], w);
+  events?.push(`restart:${who}`);
+}
+
+/** Is this player standing in the (current) exit? */
+export function inExitNow(w: World, i: 0 | 1) {
+  const s = STAGES[w.stage];
+  const ex = currentExit(s, w);
+  const p = w.players[i];
+  return boxAny(p.x, p.y, 4, (tx, ty) => inRect(ex, tx, ty));
+}
+
 /** A fresh world for a run of stages (default: just the first stage), starting at leg `leg`. */
 export function newWorld(run: number[] = [0], leg = 0): World {
   const stage = run[leg] ?? 0;
@@ -406,17 +437,7 @@ export function step(w: World, inputs: [Input, Input], events?: SimEvent[]): Wor
   });
   if (died >= 0) {
     w.deaths++;
-    w.players = placeAt(s); // no checkpoints: back to the start of the stage
-    // carry jump counters across the respawn so stale presses aren't replayed
-    w.players[0].lastJp = ps[0].lastJp;
-    w.players[1].lastJp = ps[1].lastJp;
-    w.rope = PHYS.ropeMax;
-    w.open = 0;
-    // collapses + pop-up spikes re-arm (you know where they are now);
-    // revealed blocks and a moved exit stay as they are
-    s.traps.forEach((t, i) => {
-      if (t.kind === "collapse" || t.kind === "spikes") w.traps[i] = -1;
-    });
+    respawn(s, w);
     events?.push(`death:${died}`);
   } else {
     const ex = currentExit(s, w);

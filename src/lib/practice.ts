@@ -4,7 +4,7 @@
  * gecko; on phones the buttons drive one gecko at a time and SWAP switches).
  * Nothing is sent to a server and nothing counts toward GTD.
  */
-import { NO_INPUT, newWorld, step, type Input, type SimEvent, type World } from "../../shared/rush/sim";
+import { NO_INPUT, newWorld, restartStage, step, type Input, type SimEvent, type World } from "../../shared/rush/sim";
 
 /** What the game renderer needs from any client (online or practice). */
 export type GameClient = {
@@ -51,6 +51,14 @@ export class PracticeClient implements GameClient {
     const was = this.seat;
     this.inputs[was] = { ...this.inputs[was], left: false, right: false, jump: false, anchor: false };
     this.seat = was === 0 ? 1 : 0;
+  }
+
+  /** Back to the start of this stage. */
+  restart() {
+    const ev: SimEvent[] = [];
+    restartStage(this.predicted, this.seat, ev);
+    this.lastDeathAt = performance.now();
+    ev.forEach((e) => this.onEvent(e));
   }
 
   tickLocal() {

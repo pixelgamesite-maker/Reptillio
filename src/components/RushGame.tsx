@@ -84,17 +84,23 @@ export function RushGame({ client, names, levels, skins = ["green", "pink"], onF
     const s1 = skins[1] === skins[0] ? (skins[0] === "pink" ? "green" : "pink") : skins[1];
     const sprites = [loadSprites(levels[0], skins[0]), loadSprites(levels[1], s1)];
 
+    // Positions before the latest physics step, so frames between steps can be
+    // drawn in between (smooth on 90/120 Hz screens, where steps are 60/s).
+    let prev: { x: number; y: number }[] | null = null;
+
     const frame = (now: number) => {
       acc += Math.min(100, now - last);
       last = now;
       while (acc >= DT * 1000) {
+        const pw = client.predicted;
+        prev = pw ? pw.players.map((p) => ({ x: p.x, y: p.y })) : null;
         client.tickLocal();
         acc -= DT * 1000;
       }
       const w = client.predicted;
       if (w) {
         if (!tiles.has(w.stage)) tiles.set(w.stage, prerenderTiles(STAGES[w.stage], w.stage));
-        draw(ctx, canvas, w, client, names, cam.current, tiles.get(w.stage)!, sprites, now);
+        draw(ctx, canvas, w, client, names, cam.current, tiles.get(w.stage)!, sprites, now, prev, Math.min(1, acc / (DT * 1000)));
         onFrame?.(w);
       }
       raf = requestAnimationFrame(frame);
@@ -413,7 +419,9 @@ function draw(
   cam: { x: number; y: number; init: boolean; stage: number },
   tiles: Tiles,
   sprites: SpriteSet[],
-  now: number
+  now: number,
+  prev: { x: number; y: number }[] | null = null,
+  alpha = 1
 ) {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const cw = canvas.clientWidth, ch = canvas.clientHeight;
@@ -423,12 +431,21 @@ function draw(
   }
   const STAGE = STAGES[w.stage];
   const th = theme(w.stage);
-  // Show ~12 tiles tall / at least ~16 tiles wide (10 on a phone held upright, so the geckos aren't tiny).
+  // Show ~14 tiles tall / at least ~20 tiles wide (12 on a phone held upright).
   const portrait = ch > cw;
-  const scale = Math.min(ch / (12 * TILE), cw / ((portrait ? 10 : 16) * TILE)) * dpr;
+  const scale = Math.min(ch / (14 * TILE), cw / ((portrait ? 12 : 20) * TILE)) * dpr;
   const viewW = canvas.width / scale, viewH = canvas.height / scale;
 
-  const pos = w.players.map((p, i) => ({ x: p.x + client.smooth[i].x, y: p.y + client.smooth[i].y }));
+  const pos = w.players.map((p, i) => {
+    let x = p.x, y = p.y;
+    const q = prev?.[i];
+    // draw between the last two physics steps (but never across a respawn)
+    if (q && Math.abs(p.x - q.x) < 40 && Math.abs(p.y - q.y) < 40) {
+      x = q.x + (p.x - q.x) * alpha;
+      y = q.y + (p.y - q.y) * alpha;
+    }
+    return { x: x + client.smooth[i].x, y: y + client.smooth[i].y };
+  });
   const midX = (pos[0].x + pos[1].x) / 2 + PHYS.w / 2;
   const midY = (pos[0].y + pos[1].y) / 2;
   const tx = Math.max(0, Math.min(STAGE.w * TILE - viewW, midX - viewW / 2));

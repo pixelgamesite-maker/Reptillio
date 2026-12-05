@@ -15,7 +15,7 @@ import { DEMO } from "../lib/supabase";
 import { markDemoRushWin } from "../lib/demo";
 import { levelName } from "../lib/game";
 import { RUSH_SKINS, cleanSkin, type RoomStatus, type RushSkin, type SeatView } from "../../shared/rush/protocol";
-import { type World } from "../../shared/rush/sim";
+import { inExitNow, type World } from "../../shared/rush/sim";
 import { STAGES, STAGE_INFO, randomRun } from "../../shared/rush/stage";
 
 // ── little helpers ─────────────────────────────────────────────────────
@@ -60,6 +60,49 @@ function useEnter(fn: (() => void) | null) {
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
   }, []);
+}
+
+/**
+ * "Restart stage": for when you've got yourselves stuck. Tap twice (or press R
+ * twice) so nobody restarts by accident. Sends both of you back to the start.
+ */
+function useRestart(doRestart: () => void, flash: (m: string) => void) {
+  const armed = useRef(0);
+  const press = useCallback(() => {
+    const now = performance.now();
+    if (now - armed.current < 2500) {
+      armed.current = 0;
+      doRestart();
+    } else {
+      armed.current = now;
+      flash("Stuck? Press ↻ again to restart the stage");
+    }
+  }, [doRestart, flash]);
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.code === "KeyR" && !e.repeat && !(document.activeElement instanceof HTMLInputElement)) press();
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [press]);
+  return press;
+}
+
+/** If one of you waits in the exit for a while, remind you both need to be in it. */
+function useExitHint(flash: (m: string) => void) {
+  const since = useRef(0);
+  const shownForLeg = useRef(-1);
+  return useCallback((w: World) => {
+    if (w.status !== "playing") return;
+    const a = inExitNow(w, 0), b = inExitNow(w, 1);
+    if (a !== b) {
+      since.current++;
+      if (since.current > 120 && shownForLeg.current !== w.leg) {
+        shownForLeg.current = w.leg;
+        flash("Both of you need to be in the exit at the same time 🚪");
+      }
+    } else since.current = 0;
+  }, [flash]);
 }
 
 // ── layout ─────────────────────────────────────────────────────────────
@@ -192,6 +235,8 @@ function HowToPlay({ onClose }: { onClose: () => void }) {
           <li>Stand on your partner's head to reach high ledges. Plates hold gates open.</li>
           <li><b>Every stage trolls you.</b> Floors drop, spikes pop, blocks lie, exits run away. One exit is a fake.</li>
           <li><b>No checkpoints.</b> One death sends you both back to the start of the stage.</li>
+          <li><b>Both of you</b> must stand in the exit at the same time.</li>
+          <li><b>Stuck?</b> Press ↻ (or R) twice to restart the stage.</li>
           <li><b>Practice</b> lets you try the stages alone: WASD drives one gecko, the arrow keys the other.</li>
         </ul>
       </div>
@@ -352,10 +397,13 @@ function PracticeGame({ onExit }: { onExit: () => void }) {
     setTimeout(() => setNote((n) => (n === m ? "" : n)), 2000);
   }, []);
   const [client, setClient] = useState(() => makeClient());
+  const restart = useRestart(useCallback(() => client.restart(), [client]), flash);
+  const exitHint = useExitHint(flash);
 
   function makeClient() {
     return new PracticeClient(randomRun(), (e) => {
       if (e.startsWith("death")) { play("error"); flash(pick(YOU_DIED)); }
+      if (e.startsWith("restart")) flash("↻ Back to the start of the stage");
       if (e === "stage") play("levelup");
       if (e === "trap:runaway") flash("The exit… ran away?! 🏃");
       if (e === "trap:invisible") flash("Wait, there's a block there? 👀");
@@ -370,8 +418,9 @@ function PracticeGame({ onExit }: { onExit: () => void }) {
       setTimeout(() => setStageBanner(null), 3200);
     }
     if (w.status === "won" && !done) setDone({ ms: Math.round((w.tick / 60) * 1000), deaths: w.deaths });
+    exitHint(w);
     if (hud.current) hud.current.textContent = `Practice · Stage ${w.leg + 1}/${w.run.length} · ☠ ${w.deaths}`;
-  }, [done]);
+  }, [done, exitHint]);
 
   const level = state?.profile.level ?? 3;
   const skins = useMemo<[RushSkin, RushSkin]>(() => [skin, skin === "pink" ? "green" : "pink"], [skin]);
@@ -382,9 +431,9 @@ function PracticeGame({ onExit }: { onExit: () => void }) {
       <div className="rush-hud">
         <button className="hud-exit" aria-label="Leave practice" onClick={onExit}>×</button>
         <span ref={hud} className="rush-hud-text" />
-        <button className="hud-btn" title="Restart with new stages" onClick={() => { shownLeg.current = -1; setDone(null); setClient(makeClient()); }}>↻</button>
+        <button className="hud-btn" title="Restart this stage (R)" onClick={restart}>↻</button>
       </div>
-      <div className="rush-keys">WASD = left gecko · arrows = right gecko · S/↓ anchor · anchor + jump = reel</div>
+      <div className="rush-keys">WASD = left gecko · arrows = right gecko · S/↓ anchor · anchor + jump = reel · R = restart stage</div>
       {stageBanner && (
         <div className="rush-stage-banner" key={stageBanner.n}>
           <small>Practice · stage {stageBanner.n} of {stageBanner.of}</small>
@@ -440,6 +489,8 @@ function RushRoom({ code }: { code: string }) {
     setNote(m);
     setTimeout(() => setNote((n) => (n === m ? "" : n)), 2200);
   }, []);
+  const restart = useRestart(useCallback(() => client?.restart(), [client]), flash);
+  const exitHint = useExitHint(flash);
 
   const canJoin = signedIn && !!state && state.profile.level >= (state.config.rush_min_level ?? 3);
 
@@ -471,6 +522,10 @@ function RushRoom({ code }: { code: string }) {
             flash(who === c!.seat ? pick(YOU_DIED) : `💀 @${name ?? "your partner"} ${pick(THEY_DIED)}`);
           }
           if (e === "stage") play("levelup");
+          if (e.startsWith("restart")) {
+            const who = Number(e.split(":")[1]);
+            flash(who === c!.seat ? "↻ You restarted the stage" : `↻ @${latestSeats.current[who]?.handle ?? "your partner"} restarted the stage`);
+          }
           if (e === "trap:runaway") flash("The exit… ran away?! 🏃");
           if (e === "trap:invisible") flash("Wait, there's a block there? 👀");
         },
@@ -544,11 +599,12 @@ function RushRoom({ code }: { code: string }) {
       setStageBanner({ n: w.leg + 1, of: w.run.length, stage: w.stage });
       setTimeout(() => setStageBanner(null), 3200);
     }
+    exitHint(w);
     if (!hud.current) return;
     const s = Math.floor(w.stageTick / 60);
     const left = Math.max(0, 600 - s);
     hud.current.textContent = `Stage ${w.leg + 1}/${w.run.length} · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} · ☠ ${w.deaths}`;
-  }, []);
+  }, [exitHint]);
 
   const inGame = status === "countdown" || status === "playing" || ((status === "won" || status === "timeout") && client?.predicted);
   const cdLeft = Math.max(0, Math.ceil((countdownEnd - performance.now()) / 1000));
@@ -678,12 +734,13 @@ function RushRoom({ code }: { code: string }) {
           <div className="rush-hud">
             <button className="hud-exit" aria-label="Leave match" onClick={() => { if (window.confirm("Leave this match? Your partner will be sent back to the lobby.")) navigate("/rush"); }}>×</button>
             <span ref={hud} className="rush-hud-text" />
+            <button className="hud-btn" title="Restart this stage (R)" aria-label="Restart this stage" onClick={restart}>↻</button>
             <button className={`hud-btn ${voice?.micOn ? (voice.muted ? "" : "is-on") : ""}`} onClick={() => (voice?.micOn ? voice.setMuted(!voice.muted) : toggleVoice())}>
               {voice?.micOn ? (voice.muted ? "🔇" : "🎙") : "🎙+"}
             </button>
             {partner?.voice && <span className={`hud-voice ${voice && voice.level("remote") > 0.04 ? "speaking" : ""}`}>@{partner.handle}</span>}
           </div>
-          <div className="rush-keys">A/D move · W/Space jump · S/Shift anchor · anchor + jump = reel</div>
+          <div className="rush-keys">A/D move · W/Space jump · S/Shift anchor · anchor + jump = reel · R = restart stage</div>
           {status === "countdown" && <div className="rush-countdown" key={cdLeft}>{cdLeft || "GO!"}</div>}
           {paused && <div className="rush-banner">Partner disconnected. Waiting up to 60s…</div>}
           {stageBanner && status === "playing" && (

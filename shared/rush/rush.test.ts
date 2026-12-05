@@ -4,7 +4,7 @@
  * really kills a player who walks in without knowing. Run: npm run test:rush
  */
 import { STAGES, randomRun, STAGES_PER_RUN } from "./stage";
-import { DT, PHYS, TILE, newWorld, step, type Input, type SimEvent, type World } from "./sim";
+import { DT, PHYS, TILE, inExitNow, newWorld, restartStage, step, type Input, type SimEvent, type World } from "./sim";
 import { cx, feet, runPhases, stagePhases, type Phase } from "./bot";
 
 function play(phases: Phase[], start: World, label: string) {
@@ -112,6 +112,16 @@ console.log("\nNo checkpoints");
   const ev: SimEvent[] = [];
   w = step(w, [idle, idle], ev);
   check(ev.includes("stage") && w.leg === 2 && w.stage === 4 && w.status === "playing", "clearing a stage moves on to the next one in the run");
+}
+
+{
+  // stuck in the Pulse Mines: one gecko in the real exit, the other below the wall
+  const w = newWorld([2]);
+  put(w, 0, 96); put(w, 1, 103.3);
+  check(inExitNow(w, 1) && !inExitNow(w, 0), "one player alone in the exit doesn't finish the stage");
+  const ev: SimEvent[] = [];
+  restartStage(w, 1, ev);
+  check(ev.includes("restart:1") && cx(w, 0) < 5 && cx(w, 1) < 5 && w.deaths === 0, "restart stage: both back to the start, not counted as a death");
 }
 
 // ── trolls catch a naive player ───────────────────────────────────────

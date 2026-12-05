@@ -1,5 +1,5 @@
 import { randomRun } from "../../shared/rush/stage";
-import { DT, NO_INPUT, decodeInput, newWorld, packWorld, step, type Input, type SimEvent, type World } from "../../shared/rush/sim";
+import { DT, NO_INPUT, decodeInput, newWorld, packWorld, restartStage, step, type Input, type SimEvent, type World } from "../../shared/rush/sim";
 import { COUNTDOWN_MS, RECONNECT_GRACE_MS, SNAPSHOT_EVERY, cleanSkin, type ClientMsg, type RoomStatus, type SeatView, type ServerMsg } from "../../shared/rush/protocol";
 import { playerFromToken, recordWin, type Env, type PlayerInfo } from "./env";
 
@@ -121,6 +121,15 @@ export class RushRoom {
         case "skin":
           seat.skin = cleanSkin(msg.skin, seat.skin as never);
           this.broadcastRoom();
+          break;
+        case "restart":
+          // stuck? either player can send you both back to the start of the stage
+          if (this.status === "playing" && this.world && this.world.status === "playing") {
+            const ev: SimEvent[] = [];
+            restartStage(this.world, seatIdx as 0 | 1, ev);
+            this.broadcast({ t: "e", e: ev });
+            this.sendSnapshot();
+          }
           break;
         case "voice":
           seat.voice = !!msg.on;

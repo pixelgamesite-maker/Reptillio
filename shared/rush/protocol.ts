@@ -22,6 +22,7 @@ export const cleanSkin = (s: unknown, fallback: RushSkin): RushSkin => (RUSH_SKI
 export type ClientMsg =
   | { t: "hello"; token: string; skin?: string }
   | { t: "skin"; skin: string }
+  | { t: "restart" }
   | { t: "ready"; v: boolean }
   | { t: "in"; s: number; b: number; jp: number }
   | { t: "sig"; d: unknown }
@@ -41,6 +42,6 @@ export type ServerMsg =
   | { t: "pong"; c: number }
   | { t: "err"; msg: string; fatal?: boolean };
 
-export const SNAPSHOT_EVERY = 3; // ticks → 20 snapshots/s
+export const SNAPSHOT_EVERY = 2; // ticks → 30 snapshots/s
 export const COUNTDOWN_MS = 3000;
 export const RECONNECT_GRACE_MS = 60_000;
