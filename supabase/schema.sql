@@ -862,6 +862,11 @@ grant execute on function admin_export_whitelist()               to authenticate
 grant execute on function rush_player(uuid)           to service_role;
 grant execute on function rush_record_win(text, uuid, uuid, int, int) to service_role;
 
+-- The browser reads these three catalogues directly (everything else goes
+-- through the functions above). New Supabase projects no longer grant table
+-- access automatically, so grant it explicitly. RLS still applies.
+grant select on table items, evolution_requirements, task_catalog to anon, authenticated;
+
 -- Row Level Security: reads only. No table has an insert/update/delete
 -- policy, so the only way to change anything is through the RPCs above.
 alter table app_config             enable row level security;
