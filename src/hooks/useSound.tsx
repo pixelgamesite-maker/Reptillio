@@ -8,11 +8,13 @@ import { ASSETS } from "../lib/assets";
 const FILES = { select: ASSETS.sounds.select, levelup: ASSETS.sounds.levelup } as const;
 type FileKey = keyof typeof FILES;
 
+// The click-type sounds (select / purchase / error / tick) are switched off:
+// volume 0 means play() skips them. Only the celebration sounds play.
 const VOICES = {
-  select: { file: "select", rate: 1.0, volume: 0.4 },
-  purchase: { file: "select", rate: 1.25, volume: 0.5 },
-  error: { file: "select", rate: 0.72, volume: 0.32 },
-  tick: { file: "select", rate: 1.6, volume: 0.18 },
+  select: { file: "select", rate: 1.0, volume: 0 },
+  purchase: { file: "select", rate: 1.25, volume: 0 },
+  error: { file: "select", rate: 0.72, volume: 0 },
+  tick: { file: "select", rate: 1.6, volume: 0 },
   correct: { file: "levelup", rate: 1.15, volume: 0.5 },
   levelup: { file: "levelup", rate: 1.0, volume: 0.55 },
   claim: { file: "levelup", rate: 0.85, volume: 0.6 },
@@ -48,6 +50,7 @@ export function SoundProvider({ children }: { children: ReactNode }) {
     (key: SoundKey) => {
       if (muted) return;
       const v = VOICES[key];
+      if (!v.volume) return;
       const base = cache.current[v.file];
       if (!base) return;
       const node = base.cloneNode(true) as HTMLAudioElement & { preservesPitch?: boolean; webkitPreservesPitch?: boolean };

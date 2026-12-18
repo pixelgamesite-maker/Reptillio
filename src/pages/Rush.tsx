@@ -21,7 +21,6 @@ import { STAGES, STAGE_INFO, randomRun } from "../../shared/rush/stage";
 // ── little helpers ─────────────────────────────────────────────────────
 const SKIN_KEY = "reptilio_skin";
 const SKIN_NAMES: Record<RushSkin, string> = { green: "Leaf", pink: "Bubblegum", gold: "Sunburst", blue: "Lagoon" };
-const STAGE_COLORS = ["#7ed957", "#ff8a6b", "#6b7682", "#8fdcff", "#a98aff"];
 
 function useSkin(): [RushSkin, (s: RushSkin) => void] {
   const [skin, set] = useState<RushSkin>(() => {
@@ -105,17 +104,29 @@ function useExitHint(flash: (m: string) => void) {
   }, [flash]);
 }
 
-// ── layout ─────────────────────────────────────────────────────────────
-function Arena({ left, center, right }: { left: ReactNode; center: ReactNode; right: ReactNode }) {
+// ── layout: title, the duo on a floating island, one control bar ─────────
+function Lobby({ onHelp, island, dock }: { onHelp: () => void; island: ReactNode; dock: ReactNode }) {
   const [stage] = useState(() => Math.floor(Math.random() * STAGES.length));
+  const { state } = useGame();
+  const won = !!state?.rush?.won;
   return (
     <div className="arena">
       <StageBackdrop stage={stage} />
       <div className="arena-shade" aria-hidden="true" />
-      <div className="arena-grid">
-        <aside className="arena-left">{left}</aside>
-        <div className="arena-center">{center}</div>
-        <aside className="arena-right">{right}</aside>
+      <div className="rh">
+        <div className="rh-top">
+          <span className={`rh-pill ${won ? "is-won" : ""}`}>
+            {won ? <CheckIcon size={16} /> : <LockIcon size={14} />}
+            {won ? "GTD unlocked" : "Win together → GTD"}
+          </span>
+          <button className="rh-help" onClick={onHelp}>How to play</button>
+        </div>
+        <div className="rh-title">
+          <h1 className="rh-logo"><span>Reptile</span><span>Rush</span></h1>
+          <p>2 geckos · 1 rope · {STAGE_INFO.perRun} random stages · no checkpoints</p>
+        </div>
+        {island}
+        <div className="rh-dock card">{dock}</div>
       </div>
     </div>
   );
@@ -123,96 +134,50 @@ function Arena({ left, center, right }: { left: ReactNode; center: ReactNode; ri
 
 type Fighter = { level: number; skin: RushSkin; handle?: string; ready?: boolean; away?: boolean; speaking?: boolean };
 
-/** The geckos on their podium, in the middle of the lobby. */
-function Podium({ me, partner, onSkin, sub }: {
+/** The two geckos roped together on a floating island (with a colour picker for yours). */
+function Island({ me, partner, onSkin }: {
   me: Fighter;
-  /** null = an empty spot waiting for a partner; undefined = no partner shown */
+  /** null = an empty spot waiting for a partner; undefined = just you */
   partner?: Fighter | null;
   onSkin?: (s: RushSkin) => void;
-  sub?: string;
 }) {
-  const cycle = (d: number) => {
-    if (!onSkin) return;
-    const i = RUSH_SKINS.indexOf(me.skin);
-    onSkin(RUSH_SKINS[(i + d + RUSH_SKINS.length) % RUSH_SKINS.length]);
-  };
+  const pSkin = partner && partner.skin === me.skin ? (me.skin === "pink" ? "green" : "pink") : partner?.skin;
   return (
-    <div className="podium">
-      <div className={`podium-stage ${partner !== undefined ? "is-duo" : ""}`}>
-        <div className={`fighter ${me.ready ? "is-ready" : ""} ${me.speaking ? "is-speaking" : ""}`}>
-          {me.ready && <span className="fighter-flag">READY</span>}
-          <Gecko level={Math.max(3, me.level)} skin={me.skin} size={partner !== undefined ? 170 : 220} animated />
+    <div className="island-wrap">
+      <div className="island">
+        <div className={`isl-gecko ${me.ready ? "is-ready" : ""} ${me.speaking ? "is-speaking" : ""}`}>
+          {me.ready && <span className="isl-flag">READY</span>}
+          <Gecko level={Math.max(3, me.level)} skin={me.skin} size={partner !== undefined ? 150 : 190} animated />
         </div>
         {partner !== undefined && (
           <>
-            <svg viewBox="0 0 120 40" className="podium-rope" aria-hidden="true"><path d={partner ? "M4 10 Q60 44 116 10" : "M4 10 Q40 30 70 26"} /></svg>
+            <svg viewBox="0 0 120 40" className="isl-rope" aria-hidden="true"><path d="M4 8 Q60 46 116 8" /></svg>
             {partner ? (
-              <div className={`fighter ${partner.ready ? "is-ready" : ""} ${partner.away ? "is-away" : ""} ${partner.speaking ? "is-speaking" : ""}`}>
-                {partner.ready && <span className="fighter-flag">READY</span>}
-                <Gecko level={Math.max(3, partner.level)} skin={partner.skin === me.skin ? (me.skin === "pink" ? "green" : "pink") : partner.skin} size={170} animated flip />
-                <span className="fighter-name">@{partner.handle}</span>
+              <div className={`isl-gecko ${partner.ready ? "is-ready" : ""} ${partner.away ? "is-away" : ""} ${partner.speaking ? "is-speaking" : ""}`}>
+                {partner.ready && <span className="isl-flag">READY</span>}
+                <Gecko level={Math.max(3, partner.level)} skin={pSkin as RushSkin} size={150} animated flip />
               </div>
             ) : (
-              <div className="fighter is-ghost">
-                <Gecko level={3} size={170} flip />
-                <span className="ghost-plus">+</span>
-                <span className="fighter-name">Waiting for a partner</span>
+              <div className="isl-gecko is-ghost">
+                <Gecko level={3} size={150} flip />
+                <span className="ghost-plus">?</span>
               </div>
             )}
           </>
         )}
-        <div className="podium-base" aria-hidden="true" />
+        <div className="isl-rock" aria-hidden="true" />
+        <div className="isl-signs">
+          <span className="isl-sign">{me.handle ? `@${me.handle}` : "You"}</span>
+          {partner !== undefined && <span className={`isl-sign ${partner ? "" : "is-empty"}`}>{partner ? `@${partner.handle}` : "Your partner"}</span>}
+        </div>
       </div>
-      <h1 className="podium-name">{me.handle ? `@${me.handle}` : "Reptile Rush"}</h1>
-      <p className="podium-sub">{sub ?? `Your gecko · Lv ${me.level} ${levelName(me.level)}`}</p>
       {onSkin && (
-        <div className="skin-picker">
-          <button className="btn btn-white btn-sq" onClick={() => cycle(-1)} aria-label="Previous colour">‹</button>
-          <span className="skin-current">
-            <i style={{ background: `var(--skin-${me.skin})` }} />
-            {SKIN_NAMES[me.skin]}
-          </span>
-          <button className="btn btn-white btn-sq" onClick={() => cycle(1)} aria-label="Next colour">›</button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ProfileCard({ onHelp }: { onHelp: () => void }) {
-  const { state } = useGame();
-  const { signedIn } = useAuth();
-  const p = state?.profile;
-  const won = !!state?.rush?.won;
-  return (
-    <div className="card arena-card profile-card">
-      {signedIn && p ? (
-        <div className="pc-head">
-          <span className="pc-avatar">{p.avatar_url ? <img src={p.avatar_url} alt="" /> : <Gecko level={p.level} size={54} />}</span>
-          <div>
-            <b>@{p.handle}</b>
-            <span className="pc-lvl"><em>LV {p.level}</em> {levelName(p.level)}</span>
-          </div>
-        </div>
-      ) : (
-        <div className="pc-head"><span className="pc-avatar"><Gecko level={3} size={54} /></span><div><b>Guest</b><span className="pc-lvl">Sign in to play</span></div></div>
-      )}
-      <div className={`pc-gtd ${won ? "is-won" : ""}`}>
-        {won ? <CheckIcon size={18} /> : <LockIcon size={16} />}
-        <div>
-          <b>{won ? "GTD unlocked" : "GTD locked"}</b>
-          <small>{won ? `Cleared${state?.rush?.partner ? ` with @${state.rush.partner}` : ""}` : `Clear ${STAGE_INFO.perRun} stages with a friend`}</small>
-        </div>
-      </div>
-      <div className="pc-section">
-        <div className="pc-section-head"><span>Stage pool</span><em>{STAGE_INFO.perRun} random per run</em></div>
-        <ul className="pc-stages">
-          {STAGE_INFO.stages.map((s, i) => (
-            <li key={s.name}><i style={{ background: STAGE_COLORS[i] }} />{s.name}</li>
+        <div className="swatches" role="radiogroup" aria-label="Your gecko's colour">
+          {RUSH_SKINS.map((s) => (
+            <button key={s} role="radio" aria-checked={me.skin === s} title={SKIN_NAMES[s]} className={me.skin === s ? "is-on" : ""} style={{ background: `var(--skin-${s})` }} onClick={() => onSkin(s)} />
           ))}
-        </ul>
-      </div>
-      <button className="btn btn-white btn-block" onClick={onHelp}>How to play</button>
+        </div>
+      )}
     </div>
   );
 }
@@ -304,76 +269,60 @@ function RushHome({ onPractice }: { onPractice: () => void }) {
 
   return (
     <>
-      <Arena
-        left={<ProfileCard onHelp={() => setHelp(true)} />}
-        center={
-          <Podium
-            me={{ level, skin, handle: state?.profile.handle }}
-            partner={mode === "online" && !locked ? null : undefined}
-            onSkin={setSkin}
-            sub={!signedIn ? "A two-player rage platformer" : undefined}
-          />
-        }
-        right={
-          <div className="card arena-card mode-card">
-            <div className="mode-title">
-              <b>REPTILE RUSH</b>
-              <span className="tag tag-gold">{mode === "online" ? "DUO" : "SOLO"}</span>
-            </div>
-            <div className="seg" role="tablist" aria-label="Mode">
-              <button role="tab" aria-selected={mode === "online"} className={mode === "online" ? "is-on" : ""} onClick={() => setMode("online")}>
-                <i className="live-dot" /> Online duo
-              </button>
-              <button role="tab" aria-selected={mode === "practice"} className={mode === "practice" ? "is-on" : ""} onClick={() => setMode("practice")}>
-                Practice
-              </button>
-            </div>
-
-            {mode === "online" ? (
-              <p className="mode-copy">
-                {!signedIn
-                  ? "Sign in with X, invite a friend and clear the run together. You both win GTD."
-                  : locked
-                    ? `Reach Level ${minLevel} (${levelName(minLevel)}) in the Lab to unlock online play. You can practise now.`
-                    : won
-                      ? "You've already won GTD. Play again to help a friend get theirs."
-                      : `Invite a friend and clear ${STAGE_INFO.perRun} random stages together. You both win GTD.`}
+      <Lobby
+        onHelp={() => setHelp(true)}
+        island={<Island me={{ level, skin, handle: state?.profile.handle }} partner={mode === "online" && !locked ? null : undefined} onSkin={setSkin} />}
+        dock={
+          <>
+            <div className="dock-main">
+              <div className="seg" role="tablist" aria-label="Mode">
+                <button role="tab" aria-selected={mode === "online"} className={mode === "online" ? "is-on" : ""} onClick={() => setMode("online")}>
+                  <i className="live-dot" /> Online duo
+                </button>
+                <button role="tab" aria-selected={mode === "practice"} className={mode === "practice" ? "is-on" : ""} onClick={() => setMode("practice")}>
+                  Practice
+                </button>
+              </div>
+              <p className="dock-copy">
+                {mode === "practice"
+                  ? "Learn the stages alone: WASD drives one gecko, the arrow keys the other. Doesn't count toward GTD."
+                  : !signedIn
+                    ? "Sign in with X, invite a friend, clear the run together. You both win GTD."
+                    : locked
+                      ? `Online play opens at Level ${minLevel} (${levelName(minLevel)}). You can practise now.`
+                      : won
+                        ? "You've already won GTD. Play again to help a friend get theirs."
+                        : "Create a room, send the link to a friend, and clear it together. You both win GTD."}
               </p>
-            ) : (
-              <p className="mode-copy">Learn the stages on your own. WASD drives one gecko, the arrow keys the other (on phones, tap SWAP). Practice doesn't count toward GTD.</p>
-            )}
-
-            {won && mode === "online" && state?.allocation?.tier !== "gtd" && (
-              <button className="btn btn-gold btn-block" onClick={() => setWl(true)}>Submit wallet for GTD</button>
-            )}
-
-            <button className={`play-btn ${locked && mode === "online" ? "is-locked" : ""}`} disabled={!primary} onClick={() => primary?.()}>
-              <span className="play-label">
-                {mode === "practice" ? "PRACTICE" : !signedIn ? "SIGN IN" : locked ? "LOCKED" : busy ? "…" : "PLAY"}
-              </span>
-              <span className="play-key">
-                {mode === "online" && !signedIn ? <XGlyph size={20} /> : locked && mode === "online" ? <LockIcon size={20} /> : <>→<kbd>Enter</kbd></>}
-              </span>
-            </button>
-            {locked && mode === "online" && <Link className="link-btn" to="/">Go to the Lab</Link>}
-
-            {mode === "online" && signedIn && !locked && (
-              <form
-                className="join-row"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const c = join.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
-                  if (c.length === 6) navigate(`/rush/${c}`);
-                  else setErr("Room codes are 6 letters or numbers.");
-                }}
-              >
-                <input className="input" value={join} onChange={(e) => setJoin(e.target.value)} placeholder="Got a room code?" maxLength={8} aria-label="Room code" />
-                <button className="btn btn-white" type="submit">Join</button>
-              </form>
-            )}
-            {err && <p className="note bad">{err}</p>}
-            <small className="fine center">Voice chat is built in. Use headphones to avoid echo.</small>
-          </div>
+            </div>
+            <div className="dock-side">
+              {mode === "online" && signedIn && !locked && (
+                <form
+                  className="join-row"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const c = join.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+                    if (c.length === 6) navigate(`/rush/${c}`);
+                    else setErr("Room codes are 6 letters or numbers.");
+                  }}
+                >
+                  <input className="input" value={join} onChange={(e) => setJoin(e.target.value)} placeholder="Room code" maxLength={8} aria-label="Room code" />
+                  <button className="btn btn-white" type="submit">Join</button>
+                </form>
+              )}
+              {won && mode === "online" && state?.allocation?.tier !== "gtd" && (
+                <button className="btn btn-gold" onClick={() => setWl(true)}>Submit wallet</button>
+              )}
+              {locked && mode === "online" ? (
+                <Link className="go-btn is-locked" to="/"><LockIcon size={20} /> Lab</Link>
+              ) : (
+                <button className="go-btn" disabled={!primary} onClick={() => primary?.()}>
+                  {mode === "online" && !signedIn ? <><XGlyph size={18} /> Sign in</> : <>{mode === "practice" ? "Practice" : busy ? "…" : "Play"} <span className="go-tri" aria-hidden="true" /></>}
+                </button>
+              )}
+            </div>
+            {err && <p className="note bad dock-err">{err}</p>}
+          </>
         }
       />
       {help && <HowToPlay onClose={() => setHelp(false)} />}
@@ -446,7 +395,8 @@ function PracticeGame({ onExit }: { onExit: () => void }) {
         <div className="modal-scrim">
           <div className="modal card center">
             <span className="eyebrow">Practice run cleared</span>
-            <Podium me={{ level, skin }} partner={{ level, skin: skins[1], handle: "you again" }} sub="Now do it for real, with a friend." />
+            <Island me={{ level, skin, handle: "you" }} partner={{ level, skin: skins[1], handle: "also you" }} />
+            <h2>Now do it for real</h2>
             <p>{Math.floor(done.ms / 60000)}:{String(Math.floor((done.ms % 60000) / 1000)).padStart(2, "0")} · {done.deaths} falls</p>
             <button className="btn btn-lg btn-block" onClick={onExit}>Back to the lobby</button>
             <button className="btn btn-white btn-block" onClick={() => { shownLeg.current = -1; setDone(null); setClient(makeClient()); }}>Practice again</button>
@@ -619,14 +569,10 @@ function RushRoom({ code }: { code: string }) {
 
     return (
       <>
-        <Arena
-          left={
-            <div className="arena-left-stack">
-              <ProfileCard onHelp={() => setHelp(true)} />
-            </div>
-          }
-          center={
-            <Podium
+        <Lobby
+          onHelp={() => setHelp(true)}
+          island={
+            <Island
               me={{ level: myLevel, skin, handle: me?.handle ?? state?.profile.handle, ready: me?.ready, speaking: !!voice && voice.level("local") > 0.04 }}
               partner={
                 blocker
@@ -636,88 +582,76 @@ function RushRoom({ code }: { code: string }) {
                     : null
               }
               onSkin={blocker ? undefined : setSkin}
-              sub={partner ? `Lv ${myLevel} ${levelName(myLevel)} + @${partner.handle} · Lv ${partner.level} ${levelName(partner.level)}` : undefined}
             />
           }
-          right={
-            <div className="card arena-card mode-card">
-              <div className="mode-title">
-                <b>ROOM</b>
-                <span className="room-code">{code}</span>
+          dock={
+            <>
+              <div className="dock-main">
+                <div className="room-chip"><small>Room</small><b>{code}</b></div>
+                <p className="dock-copy">
+                  {blocker === "signin"
+                    ? "Sign in with X to join this room."
+                    : blocker === "level"
+                      ? `Reptile Rush opens at Level ${minLevel} (${levelName(minLevel)}). This invite still works once you get there.`
+                      : blocker === "fatal"
+                        ? fatal
+                        : !partner
+                          ? `Send the link to a friend who's Level ${minLevel} or higher.`
+                          : me?.ready && partner.ready
+                            ? "Starting…"
+                            : me?.ready
+                              ? `Waiting for @${partner.handle} to ready up.`
+                              : partner.ready
+                                ? `@${partner.handle} is ready. Your turn!`
+                                : "Both here. Talk it through, then ready up."}
+                </p>
               </div>
-
-              {blocker === "signin" && (
-                <>
-                  <p className="mode-copy">Sign in with X to join this room.</p>
-                  <button className="play-btn" onClick={() => signInWithX(`/rush/${code}`)}><span className="play-label">SIGN IN</span><span className="play-key"><XGlyph size={20} /></span></button>
-                </>
-              )}
-              {blocker === "level" && (
-                <>
-                  <p className="mode-copy">Reptile Rush opens at Level {minLevel} ({levelName(minLevel)}). Your friend's invite will still work once you get there.</p>
-                  <Link className="play-btn" to="/"><span className="play-label">LAB</span><span className="play-key">→</span></Link>
-                </>
-              )}
-              {blocker === "fatal" && (
-                <>
-                  <p className="note bad">{fatal}</p>
-                  <div className="row-actions">
+              <div className="dock-side">
+                {blocker === "signin" && <button className="go-btn" onClick={() => signInWithX(`/rush/${code}`)}><XGlyph size={18} /> Sign in</button>}
+                {blocker === "level" && <Link className="go-btn" to="/">Lab <span className="go-tri" aria-hidden="true" /></Link>}
+                {blocker === "fatal" && (
+                  <>
                     <button className="btn" onClick={() => window.location.reload()}>Try again</button>
                     <Link className="btn btn-white" to="/rush">New room</Link>
-                  </div>
-                </>
-              )}
-
-              {!blocker && (
-                <>
-                  {!partner ? (
-                    <>
-                      <p className="mode-copy">Send this link to a friend who's Level {minLevel} or higher.</p>
-                      <div className="copy-row">
-                        <input readOnly value={invite} onFocus={(e) => e.currentTarget.select()} />
+                  </>
+                )}
+                {!blocker && (
+                  <>
+                    {!partner && (
+                      <>
                         <button
-                          className="btn btn-sm"
+                          className="btn btn-white"
                           onClick={async () => {
                             try { await navigator.clipboard.writeText(invite); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* no-op */ }
                           }}
                         >
-                          {copied ? "Copied" : "Copy"}
+                          {copied ? "Link copied" : "Copy invite link"}
                         </button>
-                      </div>
-                      <a
-                        className="btn btn-white btn-block"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        href={`https://x.com/intent/tweet?text=${encodeURIComponent(`Need a partner for Reptile Rush 🦎🪢 Join my room → ${invite}`)}`}
-                      >
-                        <XGlyph size={14} /> Invite on X
-                      </a>
-                    </>
-                  ) : (
-                    <p className="mode-copy">
-                      {me?.ready && partner.ready ? "Starting…" : me?.ready ? `Waiting for @${partner.handle} to ready up.` : partner.ready ? `@${partner.handle} is ready. Your turn!` : "Both here. Talk it through, then ready up."}
-                    </p>
-                  )}
-
-                  <div className="voice-row">
-                    <button className={`btn btn-sm ${voice?.micOn ? "" : "btn-white"}`} onClick={toggleVoice}>
-                      {voice?.micOn ? "🎙 In voice" : "🎙 Join voice"}
-                    </button>
-                    {voice?.micOn && (
-                      <button className="btn btn-sm btn-white" onClick={() => voice.setMuted(!voice.muted)}>{voice.muted ? "Unmute" : "Mute"}</button>
+                        <a
+                          className="btn btn-white btn-sq"
+                          aria-label="Invite on X"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          href={`https://x.com/intent/tweet?text=${encodeURIComponent(`Need a partner for Reptile Rush 🦎🪢 Join my room → ${invite}`)}`}
+                        >
+                          <XGlyph size={16} />
+                        </a>
+                      </>
                     )}
-                    {voice?.needsTap && <button className="btn btn-sm btn-white" onClick={() => voice.resumeAudio()}>🔊 Hear partner</button>}
-                  </div>
-
-                  <button className={`play-btn ${me?.ready ? "is-ready" : ""}`} disabled={!readyAction} onClick={() => readyAction?.()}>
-                    <span className="play-label">{!partner ? "WAITING…" : me?.ready ? "CANCEL" : "READY"}</span>
-                    <span className="play-key">→<kbd>Enter</kbd></span>
-                  </button>
-                  {note && <p className="note">{note}</p>}
-                </>
-              )}
-              <button className="link-btn" onClick={() => navigate("/rush")}>Leave room</button>
-            </div>
+                    <button className={`btn ${voice?.micOn ? "" : "btn-white"}`} onClick={toggleVoice}>{voice?.micOn ? "🎙 On" : "🎙 Voice"}</button>
+                    {voice?.micOn && <button className="btn btn-white" onClick={() => voice.setMuted(!voice.muted)}>{voice.muted ? "Unmute" : "Mute"}</button>}
+                    {voice?.needsTap && <button className="btn btn-white" onClick={() => voice.resumeAudio()}>🔊 Hear partner</button>}
+                    <button className={`go-btn ${me?.ready ? "is-ready" : ""}`} disabled={!readyAction} onClick={() => readyAction?.()}>
+                      {!partner ? "Waiting…" : me?.ready ? "Cancel" : <>Ready <span className="go-tri" aria-hidden="true" /></>}
+                    </button>
+                  </>
+                )}
+              </div>
+              <div className="dock-foot">
+                {note && <span className="note">{note}</span>}
+                <button className="link-btn" onClick={() => navigate("/rush")}>Leave room</button>
+              </div>
+            </>
           }
         />
         {help && <HowToPlay onClose={() => setHelp(false)} />}
@@ -759,12 +693,12 @@ function RushRoom({ code }: { code: string }) {
                 {result.kind === "won" ? (
                   <>
                     <span className="eyebrow">Run cleared</span>
-                    <Podium
-                      me={{ level: me?.level ?? 3, skin: cleanSkin(me?.skin, "green") }}
+                    <Island
+                      me={{ level: me?.level ?? 3, skin: cleanSkin(me?.skin, "green"), handle: me?.handle }}
                       partner={partner ? { level: partner.level, skin: cleanSkin(partner.skin, "pink"), handle: partner.handle } : undefined}
-                      sub={`${Math.floor(result.ms / 60000)}:${String(Math.floor((result.ms % 60000) / 1000)).padStart(2, "0")} · ${result.deaths} falls`}
                     />
                     <h2>{result.youWon ? "GTD unlocked! 👑" : "Cleared!"}</h2>
+                    <p className="muted">{Math.floor(result.ms / 60000)}:{String(Math.floor((result.ms % 60000) / 1000)).padStart(2, "0")} · {result.deaths} falls</p>
                     {result.error && <p className="note bad">{result.error}</p>}
                     {result.youWon && (
                       <button className="btn btn-lg btn-block btn-gold" onClick={() => setWl(true)}>

@@ -101,7 +101,6 @@ export function ActivityPanel({ onOpenQuiz, onMessage }: {
           </button>
         </section>
       </div>
-      <p className="fine">{state.quiz.correct}/{state.quiz.answered} correct so far · a new quiz every {Math.round((cfg.quiz_cooldown_minutes ?? 300) / 60)}h</p>
 
       <div className="sub-head">
         <h3>Missions</h3>
@@ -124,15 +123,14 @@ export function ActivityPanel({ onOpenQuiz, onMessage }: {
 
       <RushCard level={state.profile.level} minLevel={cfg.rush_min_level ?? 3} won={!!state.rush?.won} />
 
-      <div className="sub-head"><h3>Invite friends</h3></div>
-      <div className="invite">
-        <p>+{cfg.referral_points ?? 50} DNA for each friend who reaches <b>Juvenile</b> (up to {cfg.referral_max_rewarded ?? 10}).</p>
-        <div className="copy-row">
-          <input readOnly value={refLink} onFocus={(e) => e.currentTarget.select()} />
-          <button className="btn btn-sm" onClick={copyRef}>{copied ? "Copied" : "Copy"}</button>
+      <section className="row">
+        <span className="row-icon tone-gold"><DnaIcon /></span>
+        <div className="row-text">
+          <b>Invite friends</b>
+          <small>+{cfg.referral_points ?? 50} DNA each · {state.referrals.joined} joined</small>
         </div>
-        <small className="fine">{state.referrals.joined} joined · {state.referrals.rewarded} paid out</small>
-      </div>
+        <button className="btn btn-sm btn-white" onClick={copyRef}>{copied ? "Copied" : "Copy link"}</button>
+      </section>
     </div>
   );
 }

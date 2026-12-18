@@ -38,7 +38,6 @@ export default function Landing() {
         </header>
         <div className="hero-copy">
           <h1 className="wordmark">Reptilio</h1>
-          <p className="hero-tag">Hatch an egg. Evolve your gecko. Win your whitelist spot.</p>
           <button className="btn btn-xl btn-white" disabled={loading} onClick={connect}>
             <XGlyph size={20} />
             <span>Connect with X</span>

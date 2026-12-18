@@ -4,7 +4,6 @@ import { LEVELS, levelName } from "../lib/game";
 import { useGame } from "../hooks/useGame";
 import { useSound } from "../hooks/useSound";
 import { Shell } from "../components/Shell";
-import { ItemsPanel } from "../components/ItemsPanel";
 import { ActivityPanel } from "../components/ActivityPanel";
 import { QuizModal } from "../components/QuizModal";
 import { WhitelistModal } from "../components/WhitelistModal";
@@ -16,15 +15,18 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 type Toast = { id: number; msg: string; tone: "good" | "bad" };
 type Phase = "idle" | "charge" | "burst" | "reveal";
 
-/** The Lab: your gecko in the middle, Specimens on the left, Earn on the right (tabs on phones). */
+/**
+ * The Lab, kept simple: your gecko with ONE button that always does the next
+ * thing (buy the specimen, then evolve), and a card of ways to earn DNA.
+ */
 export default function Lab() {
   const { state, loading, error, nextReqs, canEvolve, run, setState } = useGame();
   const { play } = useSound();
 
-  const [tab, setTab] = useState<"earn" | "evolve">("earn");
   const [quizOpen, setQuizOpen] = useState(false);
   const [wlOpen, setWlOpen] = useState(false);
   const [phase, setPhase] = useState<Phase>("idle");
+  const [busy, setBusy] = useState(false);
   const [evolvedTo, setEvolvedTo] = useState<number | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [welcome, setWelcome] = useState(false);
@@ -48,30 +50,6 @@ export default function Lab() {
     setTimeout(() => setToast((t) => (t?.id === id ? null : t)), 3600);
   }, []);
 
-  async function evolve() {
-    if (!canEvolve || phase !== "idle") return;
-    window.scrollTo({ top: 0, behavior: "smooth" });
-    const t0 = Date.now();
-    setPhase("charge");
-    play("select");
-    const res = await run(() => api.evolve(), () => undefined); // hold the new state until the flash
-    if (!res.ok) {
-      setPhase("idle");
-      play("error");
-      message(res.error, "bad");
-      return;
-    }
-    await sleep(Math.max(0, 1400 - (Date.now() - t0)));
-    setPhase("burst");
-    play("levelup");
-    await sleep(380);
-    setState(res.data.state);
-    setPhase("reveal");
-    await sleep(1100);
-    setPhase("idle");
-    setEvolvedTo(res.data.new_level);
-  }
-
   if (loading || !state) {
     return (
       <Shell>
@@ -87,56 +65,80 @@ export default function Lab() {
   const info = LEVELS[level - 1];
   const fcfsLvl = state.config.fcfs_level ?? 3;
   const rushWon = !!state.rush?.won;
-  const missingCost = nextReqs.reduce((s, r) => s + Math.max(0, r.need - r.have) * r.item.price, 0);
-  const progress = level >= 6 || canEvolve || missingCost === 0 ? 1 : Math.min(1, state.balance / missingCost);
+  const need = nextReqs.find((r) => r.have < r.need) ?? null; // the specimen still to buy
+  const spec = nextReqs[0]?.item ?? null;
+  const short = need ? Math.max(0, need.item.price - state.balance) : 0;
+  const progress = level >= 6 ? 1 : canEvolve ? 1 : need ? Math.min(1, state.balance / Math.max(1, need.item.price)) : 0;
   const wlEligible = level >= fcfsLvl || rushWon;
   const wlAction = wlEligible && (!state.allocation || (state.allocation.tier === "fcfs" && rushWon));
-  const nextBuyable = nextReqs.find((r) => r.have < r.need);
+
+  async function evolve() {
+    if (!canEvolve || phase !== "idle") return;
+    const t0 = Date.now();
+    setPhase("charge");
+    const res = await run(() => api.evolve(), () => undefined); // hold the new state until the flash
+    if (!res.ok) {
+      setPhase("idle");
+      message(res.error, "bad");
+      return;
+    }
+    await sleep(Math.max(0, 1400 - (Date.now() - t0)));
+    setPhase("burst");
+    play("levelup");
+    await sleep(380);
+    setState(res.data.state);
+    setPhase("reveal");
+    await sleep(1100);
+    setPhase("idle");
+    setEvolvedTo(res.data.new_level);
+  }
+
+  async function buy() {
+    if (!need || short > 0) return;
+    setBusy(true);
+    const res = await run(() => api.purchase(need.item.key));
+    setBusy(false);
+    if (res.ok) message(`${need.item.name} collected. Time to evolve!`);
+    else message(res.error, "bad");
+  }
 
   return (
-    <Shell className="lab-shell">
-      <div className="lab">
-        <aside className={`panel panel-evolve ${tab === "evolve" ? "is-tab" : ""}`} aria-label="Specimens">
-          <header className="panel-head">
-            <h2>Specimens</h2>
-            {canEvolve && <span className="tag tag-gold">Ready to evolve</span>}
-          </header>
-          <ItemsPanel onMessage={message} />
-        </aside>
-
-        <main className={`stage phase-${phase}`}>
-          <div className="stage-top">
+    <Shell>
+      <div className="lab2">
+        <main className={`pet-card phase-${phase}`}>
+          <div className="pet-head">
             <span className="lvl-badge"><b>LV {level}</b> {info.name}</span>
-            <span className="stage-id">{state.profile.reptilio_id}</span>
           </div>
 
           <div className="stage-pet">
             <div className="stage-rays" aria-hidden="true" />
-            <Gecko key={level} level={level} size={250} animated className={phase === "reveal" ? "pop-in" : ""} />
+            <Gecko key={level} level={level} size={240} animated className={phase === "reveal" ? "pop-in" : ""} />
             <div className="stage-shadow" aria-hidden="true" />
             {phase === "burst" && <div className="stage-flash" aria-hidden="true" />}
           </div>
-          <p className="stage-blurb">{info.blurb}</p>
 
-          {level < 6 ? (
-            <div className="evolve-box">
-              <div className="evolve-top">
-                <span>Next: <b>{levelName(level + 1)}</b></span>
-                <span className="muted">{Math.round(progress * 100)}%</span>
+          {level < 6 && spec ? (
+            <div className="next-box">
+              <div className="next-row">
+                <span className="next-art"><ItemArt k={spec.key} size={52} /></span>
+                <div className="next-text">
+                  <small>Next: {levelName(level + 1)}</small>
+                  <b>{canEvolve ? `${spec.name} collected` : `Needs ${spec.name}`}</b>
+                  {!canEvolve && <div className="bar"><span style={{ width: `${Math.max(3, progress * 100)}%` }} /></div>}
+                </div>
+                <span className="next-price">{canEvolve ? <CheckIcon size={18} /> : <><DnaIcon size={14} /> {state.balance}/{spec.price}</>}</span>
               </div>
-              <div className="bar big"><span style={{ width: `${Math.max(3, progress * 100)}%` }} /></div>
-              <div className="reqs">
-                {nextReqs.map((r) => (
-                  <button key={r.item.key} className={`req ${r.have >= r.need ? "has" : ""}`} onClick={() => setTab("evolve")} title={r.item.name}>
-                    <ItemArt k={r.item.key} size={30} />
-                    <span>{r.item.name}{r.need > 1 ? ` ×${r.need}` : ""}</span>
-                    {r.have >= r.need ? <CheckIcon size={14} /> : <small><DnaIcon size={12} />{r.item.price}</small>}
-                  </button>
-                ))}
-              </div>
-              <button className={`btn btn-lg btn-block evolve-btn ${canEvolve ? "btn-gold is-ready" : ""}`} disabled={!canEvolve || phase !== "idle"} onClick={evolve}>
-                {phase !== "idle" ? "Evolving…" : canEvolve ? `Evolve to ${levelName(level + 1)}` : nextBuyable && state.balance >= nextBuyable.item.price ? "Buy the specimen first" : "Earn more DNA"}
-              </button>
+              {canEvolve ? (
+                <button className="btn btn-lg btn-block btn-gold evolve-btn is-ready" disabled={phase !== "idle"} onClick={evolve}>
+                  {phase !== "idle" ? "Evolving…" : `Evolve to ${levelName(level + 1)}`}
+                </button>
+              ) : short > 0 ? (
+                <button className="btn btn-lg btn-block btn-white" disabled>Earn {short} more DNA</button>
+              ) : (
+                <button className="btn btn-lg btn-block" disabled={busy} onClick={buy}>
+                  {busy ? "Collecting…" : `Buy ${spec.name} · ${spec.price} DNA`}
+                </button>
+              )}
             </div>
           ) : (
             <p className="apex-note">Apex reached. Your lineage is complete.</p>
@@ -152,34 +154,24 @@ export default function Lab() {
             ))}
           </ol>
 
-          <button className={`wl-cta ${wlAction ? "is-live" : ""} ${state.allocation ? "is-claimed" : ""}`} onClick={() => setWlOpen(true)}>
-            <WalletIcon size={18} />
-            <span>
-              {state.allocation
-                ? `${state.allocation.tier.toUpperCase()} #${state.allocation.number}${wlAction ? " · Upgrade to GTD" : " · Secured"}`
-                : wlEligible
-                  ? `Submit your wallet for ${rushWon ? "GTD" : "FCFS"}`
-                  : `Whitelist unlocks at Level ${fcfsLvl} · ${levelName(fcfsLvl)}`}
-            </span>
-          </button>
+          {wlEligible && (
+            <button className={`wl-cta ${wlAction ? "is-live" : ""} ${state.allocation ? "is-claimed" : ""}`} onClick={() => setWlOpen(true)}>
+              <WalletIcon size={18} />
+              <span>
+                {state.allocation
+                  ? `${state.allocation.tier.toUpperCase()} #${state.allocation.number}${wlAction ? " · Upgrade to GTD" : " · Secured"}`
+                  : `Submit your wallet for ${rushWon ? "GTD" : "FCFS"}`}
+              </span>
+            </button>
+          )}
         </main>
 
-        <aside className={`panel panel-earn ${tab === "earn" ? "is-tab" : ""}`} aria-label="Earn DNA">
+        <aside className="earn-card" aria-label="Earn DNA">
           <header className="panel-head">
             <h2>Earn DNA</h2>
-            <span className="tag"><DnaIcon size={14} /> {state.balance}</span>
           </header>
           <ActivityPanel onOpenQuiz={() => setQuizOpen(true)} onMessage={message} />
         </aside>
-
-        <div className="lab-tabs" role="tablist" aria-label="Lab sections">
-          <button role="tab" aria-selected={tab === "earn"} className={tab === "earn" ? "is-active" : ""} onClick={() => setTab("earn")}>
-            Earn DNA{!state.checked_in_today && state.campaign_open && <i className="dot" />}
-          </button>
-          <button role="tab" aria-selected={tab === "evolve"} className={tab === "evolve" ? "is-active" : ""} onClick={() => setTab("evolve")}>
-            Specimens{canEvolve && <i className="dot" />}
-          </button>
-        </div>
       </div>
 
       {toast && <div key={toast.id} className={`toast ${toast.tone}`} role="status">{toast.msg}</div>}
@@ -211,15 +203,14 @@ export default function Lab() {
       {welcome && (
         <div className="modal-scrim">
           <div className="modal card center" role="dialog" aria-modal="true">
-            <span className="eyebrow">Specimen {state.profile.reptilio_id}</span>
             <Gecko level={1} size={140} animated />
-            <h2>Your Genesis Egg has arrived</h2>
+            <h2>Your egg has arrived</h2>
             <ol className="steps">
-              <li><b>Earn DNA.</b> Check in, take the quiz and finish missions.</li>
-              <li><b>Collect specimens.</b> Each one feeds your next evolution.</li>
-              <li><b>Evolve.</b> Hunter (Level 3) gets FCFS. Beat Reptile Rush with a friend for GTD.</li>
+              <li><b>Earn DNA</b> with the daily check-in, the quiz and missions.</li>
+              <li><b>Buy the specimen</b> your egg needs, then <b>evolve</b>.</li>
+              <li>At <b>Level 3</b> you can claim FCFS. Beat <b>Reptile Rush</b> with a friend for GTD.</li>
             </ol>
-            <button className="btn btn-lg btn-block" onClick={() => { setWelcome(false); setTab("earn"); }}>Start earning</button>
+            <button className="btn btn-lg btn-block" onClick={() => setWelcome(false)}>Let's go</button>
           </div>
         </div>
       )}

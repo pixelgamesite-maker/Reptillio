@@ -119,7 +119,7 @@ function outfitFor(level: number): Outfit {
   return {};
 }
 
-function torsoClothes(kind: string | undefined, uid: string) {
+function torsoClothes(kind: string | undefined, uid: string, flip = false) {
   const T = "M41 84 C37 97 37 110 40 120 L80 120 C83 110 83 97 79 84 Z";
   if (kind === "vest") {
     return (
@@ -140,7 +140,8 @@ function torsoClothes(kind: string | undefined, uid: string) {
       shape("M47 80 C52 86 68 86 73 80 L74 88 C68 93 52 93 46 88 Z", "#2a2d33", 2.6) +
       ln("M60 90 L60 120", 2.4, "#9aa3ad") +
       `<rect x="57.5" y="92" width="5" height="9" rx="1.6" fill="#b9c2cb" stroke="${INK}" stroke-width="1.8"/>` +
-      `<text x="60" y="114" font-family="Lilita One, Arial Black, sans-serif" font-size="6.6" text-anchor="middle" fill="#fff" letter-spacing=".3">REPTILIO</text>`
+      // when the whole gecko is mirrored, mirror the text back so it stays readable
+      `<text x="60" y="114"${flip ? ' transform="translate(120 0) scale(-1 1)"' : ""} font-family="Lilita One, Arial Black, sans-serif" font-size="6.6" text-anchor="middle" fill="#fff" letter-spacing=".3">REPTILIO</text>`
     );
   }
   if (kind === "suit") {
@@ -203,7 +204,7 @@ function hat(level: number, pal: Pal, uid: string) {
 }
 
 // ── the gecko (levels 2-6) ─────────────────────────────────────────────
-function gecko(o: Required<Omit<GeckoOpts, "skin" | "flip" | "animated">> & { pal: Pal }) {
+function gecko(o: Required<Omit<GeckoOpts, "skin" | "flip" | "animated">> & { pal: Pal; flip?: boolean }) {
   const { uid, look, pal, level, bob } = o;
   const [la, ra] = o.legs;
   const [aa, ab] = o.arms;
@@ -241,7 +242,7 @@ function gecko(o: Required<Omit<GeckoOpts, "skin" | "flip" | "animated">> & { pa
     `<g class="g-body" transform="translate(0 ${bob})">` +
     shape(TORSO, pal.skin, 3) +
     `<ellipse cx="60" cy="106" rx="12" ry="11" fill="${pal.belly}"/>` +
-    torsoClothes(fit.body, uid) +
+    torsoClothes(fit.body, uid, o.flip) +
     arm(-1, aa) + arm(1, ab) +
     // head: outline pass, then fill pass, so head + eye bulges read as one shape
     `<g>` +
@@ -289,7 +290,7 @@ export function geckoSvg(opts: GeckoOpts = {}): string {
   const inner =
     level === 1
       ? egg({ ...base, pal })
-      : gecko({ ...base, pal, level, bob: opts.bob ?? 0, arms: opts.arms ?? [0, 0] });
+      : gecko({ ...base, pal, level, bob: opts.bob ?? 0, arms: opts.arms ?? [0, 0], flip: !!opts.flip });
   const body = opts.flip ? `<g transform="translate(120 0) scale(-1 1)">${inner}</g>` : inner;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -20 120 160" class="gecko-svg${opts.animated ? " is-animated" : ""}">${body}</svg>`;
 }
