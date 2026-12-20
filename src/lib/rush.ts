@@ -68,28 +68,71 @@ export class RushClient {
   private lastSentAt = 0;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private closedByUs = false;
+  private fatal = false;
+  private retries = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastPongAt = 0;
+  private onVisible = () => {
+    // back from another app: reconnect straight away instead of waiting
+    if (document.visibilityState !== "visible" || this.closedByUs || this.fatal) return;
+    const silent = performance.now() - this.lastPongAt > 5000;
+    if (this.ws?.readyState === WebSocket.OPEN && !silent) return;
+    if (this.ws?.readyState === WebSocket.CONNECTING) return;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.dropped(this.ws);
+  };
 
   constructor(private code: string, private token: string, private l: RushListener, private skin = "green") {}
 
   connect() {
+    document.addEventListener("visibilitychange", this.onVisible);
     const url = `${RUSH_URL.replace(/^http/, "ws")}/rooms/${this.code}/ws`;
     const ws = new WebSocket(url);
     this.ws = ws;
     ws.onopen = () => {
       ws.send(JSON.stringify({ t: "hello", token: this.token, skin: this.skin }));
       this.connected = true;
-      this.pingTimer = setInterval(() => this.send({ t: "ping", c: performance.now() }), 2000);
-    };
-    ws.onmessage = (e) => this.onMessage(JSON.parse(String(e.data)) as ServerMsg);
-    ws.onclose = () => {
-      this.connected = false;
+      this.retries = 0;
+      this.lastPongAt = performance.now();
       if (this.pingTimer) clearInterval(this.pingTimer);
-      if (!this.closedByUs) this.l.onClose?.();
+      this.pingTimer = setInterval(() => {
+        // no reply for 7s = the connection is dead even if the browser hasn't noticed
+        if (performance.now() - this.lastPongAt > 7000) return this.dropped(ws);
+        this.send({ t: "ping", c: performance.now() });
+      }, 2000);
     };
+    ws.onmessage = (e) => {
+      this.lastPongAt = performance.now(); // anything from the server = still alive
+      this.onMessage(JSON.parse(String(e.data)) as ServerMsg);
+    };
+    ws.onclose = () => this.dropped(ws);
+  }
+
+  /** The connection is gone (closed, or silent): quietly reconnect. */
+  private dropped(ws: WebSocket | null) {
+    if (!ws || this.ws !== ws) return; // an older socket
+    ws.onclose = null;
+    ws.onmessage = null;
+    try { ws.close(); } catch { /* no-op */ }
+    this.ws = null;
+    this.connected = false;
+    if (this.pingTimer) clearInterval(this.pingTimer);
+    if (this.closedByUs || this.fatal) return;
+    // Phones drop the connection when you switch apps. Keep trying for about
+    // a minute before showing an error; come straight back when the page is visible.
+    if (this.retries < 12) {
+      const wait = Math.min(8000, 500 * 2 ** this.retries++);
+      if (this.retryTimer) clearTimeout(this.retryTimer);
+      this.retryTimer = setTimeout(() => {
+        if (!this.closedByUs && !this.fatal) this.connect();
+      }, document.visibilityState === "visible" ? wait : 15000);
+    } else this.l.onClose?.();
   }
 
   close() {
     this.closedByUs = true;
+    document.removeEventListener("visibilitychange", this.onVisible);
+    if (this.retryTimer) clearTimeout(this.retryTimer);
     this.send({ t: "leave" });
     if (this.pingTimer) clearInterval(this.pingTimer);
     try { this.ws?.close(); } catch { /* no-op */ }
@@ -174,6 +217,7 @@ export class RushClient {
         this.rttMs = this.rttMs * 0.7 + (performance.now() - m.c) * 0.3;
         break;
       case "err":
+        if (m.fatal) this.fatal = true;
         this.l.onError?.(m.msg, !!m.fatal);
         break;
     }

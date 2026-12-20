@@ -497,6 +497,16 @@ function draw(
             ctx.fillStyle = warn ? "#e5484d" : "rgba(20,20,20,0.55)";
             for (let k = 0; k < 4; k++) ctx.fillRect(px + 2 + k * 8, py + TILE - 4, 4, 3);
           }
+        } else if (trap.kind === "appear") {
+          if (fired >= 0) {
+            // pops out of the wall
+            const k = Math.min(1, (w.stageTick - fired + 1) / 8);
+            ctx.save();
+            ctx.translate(px + TILE, py + TILE / 2);
+            ctx.scale(k, 1);
+            drawBlock(ctx, x, y, -TILE, -TILE / 2, th, { t: true, b: true, l: true, r: false });
+            ctx.restore();
+          }
         } else if (trap.kind === "invisible") {
           if (fired >= 0) {
             ctx.fillStyle = "rgba(255,255,255,0.35)";

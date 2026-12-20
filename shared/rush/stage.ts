@@ -18,6 +18,7 @@
  *   pulse     — spikes that pop in and out on a timer (in tunnels you can't jump over)
  *   invisible — solid tiles you can't see until someone touches them
  *   runaway   — the exit jumps somewhere nastier the first time you approach
+ *   appear    — not a troll: a step pops out to help (e.g. out of the exit pit)
  * Collapses and pop-up spikes reset when you die. Revealed blocks and a moved
  * exit stay that way.
  *
@@ -31,6 +32,7 @@ export type Trap =
   | { kind: "spikes"; tiles: Rect; zone: Rect; delay: number }
   | { kind: "pulse"; tiles: Rect; period: number; on: number; offset: number }
   | { kind: "invisible"; tiles: Rect }
+  | { kind: "appear"; tiles: Rect; zone: Rect } // a helper block that pops out once someone stands in the zone
   | { kind: "runaway"; zone: Rect; to: Rect };
 
 /** Moves for the test bot (see bot.ts). x values are tile columns (centre of the player). */
@@ -196,13 +198,20 @@ class Build {
     const t = this.trap({ kind: "pulse", tiles: R(x, 14, x + len - 1, 14), period, on, offset });
     this.bot({ k: "walk", a: x - 2.6, b: x - 1.6 }, { k: "pulse", trap: t, a: x + len + 1.5, b: x + len + 2.4 });
   }
-  /** On top of a wall: the obvious exit is a fake that kills you — the real one is at the bottom of the "pit" you'd jump over. */
+  /**
+   * On top of a wall: the obvious exit is a fake that kills you — the real one
+   * is at the bottom of the "pit" you'd jump over. If one of you drops in
+   * before reeling the other up, a step pops out of the pit wall so you can
+   * climb back out and help (no softlock).
+   */
   decoyEnd(c: number) {
     this.fill(c, 11, c + 11, 14, "#");
     this.fill(c + 5, 11, c + 6, 14, ".");
     this.fill(c + 5, 13, c + 6, 14, "E");
+    this.set(c + 6, 13, "."); // the rescue step's spot
+    this.trap({ kind: "appear", tiles: R(c + 6, 13, c + 6, 13), zone: R(c + 5, 13, c + 6, 14) });
     this.fill(c + 9, 9, c + 10, 10, "X");
-    this.bot(...this.climbSteps(c), { k: "drop", a: c + 5.3, b: c + 6.0 });
+    this.bot(...this.climbSteps(c), { k: "drop", a: c + 5.45, b: c + 5.62 });
   }
   /** Pop-up spikes, then the exit… runs away to the top of a wall you climb together. */
   runawayEnd(z: number) {

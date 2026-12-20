@@ -124,6 +124,23 @@ console.log("\nNo checkpoints");
   check(ev.includes("restart:1") && cx(w, 0) < 5 && cx(w, 1) < 5 && w.deaths === 0, "restart stage: both back to the start, not counted as a death");
 }
 
+{
+  // drop into the exit pit alone → a step pops out → you can climb back out
+  let w = newWorld([2]);
+  put(w, 0, 103.5); put(w, 1, 100.5, 11);
+  const ai = STAGES[2].traps.findIndex((t) => t.kind === "appear");
+  for (let i = 0; i < 5; i++) w = step(w, [idle, idle]);
+  check(w.traps[ai] >= 0, "exit pit: a step appears once someone is at the bottom");
+  let jp = 0, out = false;
+  for (let i = 0; i < 240 && !out; i++) {
+    if (i === 2 || i === 70) jp++;
+    // hop onto the step, then out onto the wall top
+    w = step(w, [{ ...idle, right: cx(w, 0) < 105.3, jump: i < 30 || (i >= 68 && i < 100), jp }, idle]);
+    out = w.players[0].grounded && feet(w, 0) < 11.1 && w.deaths === 0;
+  }
+  check(out, "exit pit: you can climb back out using the step");
+}
+
 // ── trolls catch a naive player ───────────────────────────────────────
 console.log("\nTrolls catch naive players");
 /** P1 at x on floor `row` (P2 parked at p2x) in stage k, run `p0` until a death or `secs`. */

@@ -104,6 +104,35 @@ function useExitHint(flash: (m: string) => void) {
   }, [flash]);
 }
 
+/**
+ * Rush plays best sideways. On Android we can go full-screen and lock to
+ * landscape (needs a tap, so it's called from the Ready/Practice buttons);
+ * iPhones don't allow that, so a "turn your phone" screen asks instead.
+ */
+const isTouch = () => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+function goLandscape() {
+  if (!isTouch()) return;
+  const el = document.documentElement as HTMLElement & { requestFullscreen?: (o?: FullscreenOptions) => Promise<void> };
+  const lock = () => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> })?.lock?.("landscape").catch(() => undefined);
+  if (el.requestFullscreen && !document.fullscreenElement) el.requestFullscreen({ navigationUI: "hide" }).then(lock).catch(() => undefined);
+  else void lock();
+}
+function leaveFullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => undefined);
+}
+function RotateHint() {
+  const [dismissed, setDismissed] = useState(false);
+  if (dismissed) return null;
+  return (
+    <div className="rotate-hint" role="dialog" aria-label="Turn your phone sideways">
+      <div className="rotate-phone" aria-hidden="true"><span /></div>
+      <b>Turn your phone sideways</b>
+      <p>Reptile Rush plays best in landscape.</p>
+      <button className="link-btn" onClick={() => setDismissed(true)}>Play upright anyway</button>
+    </div>
+  );
+}
+
 // ── layout: title, the duo on a floating island, one control bar ─────────
 function Lobby({ onHelp, island, dock }: { onHelp: () => void; island: ReactNode; dock: ReactNode }) {
   const [stage] = useState(() => Math.floor(Math.random() * STAGES.length));
@@ -255,7 +284,7 @@ function RushHome({ onPractice }: { onPractice: () => void }) {
   }
 
   const primary = mode === "practice"
-    ? () => { play("select"); onPractice(); }
+    ? () => { goLandscape(); onPractice(); }
     : !signedIn
       ? () => signInWithX("/rush")
       : loading || !state
@@ -376,9 +405,10 @@ function PracticeGame({ onExit }: { onExit: () => void }) {
 
   return (
     <div className="rush-play">
+      <RotateHint />
       <RushGame client={client} names={["WASD", "ARROWS"]} levels={[Math.max(3, level), Math.max(3, level)]} skins={skins} onFrame={onFrame} />
       <div className="rush-hud">
-        <button className="hud-exit" aria-label="Leave practice" onClick={onExit}>×</button>
+        <button className="hud-exit" aria-label="Leave practice" onClick={() => { leaveFullscreen(); onExit(); }}>×</button>
         <span ref={hud} className="rush-hud-text" />
         <button className="hud-btn" title="Restart this stage (R)" onClick={restart}>↻</button>
       </div>
@@ -398,7 +428,7 @@ function PracticeGame({ onExit }: { onExit: () => void }) {
             <Island me={{ level, skin, handle: "you" }} partner={{ level, skin: skins[1], handle: "also you" }} />
             <h2>Now do it for real</h2>
             <p>{Math.floor(done.ms / 60000)}:{String(Math.floor((done.ms % 60000) / 1000)).padStart(2, "0")} · {done.deaths} falls</p>
-            <button className="btn btn-lg btn-block" onClick={onExit}>Back to the lobby</button>
+            <button className="btn btn-lg btn-block" onClick={() => { leaveFullscreen(); onExit(); }}>Back to the lobby</button>
             <button className="btn btn-white btn-block" onClick={() => { shownLeg.current = -1; setDone(null); setClient(makeClient()); }}>Practice again</button>
           </div>
         </div>
@@ -558,7 +588,7 @@ function RushRoom({ code }: { code: string }) {
 
   const inGame = status === "countdown" || status === "playing" || ((status === "won" || status === "timeout") && client?.predicted);
   const cdLeft = Math.max(0, Math.ceil((countdownEnd - performance.now()) / 1000));
-  const readyAction = !inGame && partner && client && !fatal ? () => { play("select"); client.ready(!me?.ready); } : null;
+  const readyAction = !inGame && partner && client && !fatal ? () => { if (!me?.ready) goLandscape(); client.ready(!me?.ready); } : null;
   useEnter(readyAction);
 
   if (!inGame) {
@@ -664,9 +694,10 @@ function RushRoom({ code }: { code: string }) {
     <>
       {client && (
         <div className="rush-play">
+          <RotateHint />
           <RushGame client={client} names={names} levels={levels} skins={skins} onFrame={onFrame} />
           <div className="rush-hud">
-            <button className="hud-exit" aria-label="Leave match" onClick={() => { if (window.confirm("Leave this match? Your partner will be sent back to the lobby.")) navigate("/rush"); }}>×</button>
+            <button className="hud-exit" aria-label="Leave match" onClick={() => { if (window.confirm("Leave this match? Your partner will be sent back to the lobby.")) { leaveFullscreen(); navigate("/rush"); } }}>×</button>
             <span ref={hud} className="rush-hud-text" />
             <button className="hud-btn" title="Restart this stage (R)" aria-label="Restart this stage" onClick={restart}>↻</button>
             <button className={`hud-btn ${voice?.micOn ? (voice.muted ? "" : "is-on") : ""}`} onClick={() => (voice?.micOn ? voice.setMuted(!voice.muted) : toggleVoice())}>

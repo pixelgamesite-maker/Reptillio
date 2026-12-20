@@ -39,7 +39,25 @@ export class RushRoom {
   private resumeLeg = 0;
   private resumePair = "";
 
-  constructor(private state: DurableObjectState, private env: Env) {}
+  constructor(private state: DurableObjectState, private env: Env) {
+    // The room's code/host live in storage, so the room survives the object
+    // being unloaded while nobody is connected (e.g. both players switched
+    // apps to share the invite link).
+    state.blockConcurrencyWhile(async () => {
+      const m = await state.storage.get<{ code: string; createdAt: number; hostId: string }>("meta");
+      if (m) {
+        this.code = m.code;
+        this.createdAt = m.createdAt;
+        this.hostId = m.hostId;
+      }
+    });
+  }
+
+  /** Clean up a room's storage once it has expired. */
+  async alarm() {
+    await this.state.storage.deleteAll();
+    this.code = "";
+  }
 
   async fetch(req: Request): Promise<Response> {
     const url = new URL(req.url);
@@ -50,6 +68,8 @@ export class RushRoom {
       this.code = body.code;
       this.hostId = body.host;
       this.createdAt = Date.now();
+      await this.state.storage.put("meta", { code: this.code, createdAt: this.createdAt, hostId: this.hostId });
+      await this.state.storage.setAlarm(this.createdAt + ROOM_TTL_MS + 60_000);
       return Response.json({ ok: true });
     }
 
@@ -152,6 +172,7 @@ export class RushRoom {
 
     const gone = () => {
       clearTimeout(helloTimer);
+      try { ws.close(1000, "bye"); } catch { /* already closed */ } // finish the close handshake
       if (seatIdx === -1) return;
       const seat = this.seats[seatIdx];
       if (!seat || seat.ws !== ws) return;

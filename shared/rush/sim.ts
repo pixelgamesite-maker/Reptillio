@@ -120,6 +120,7 @@ function solidAt(s: Stage, w: World, tx: number, ty: number) {
     const t = s.traps[ti];
     if (t.kind === "collapse") return !trapOn(s, w, ti);
     if (t.kind === "invisible") return true;
+    if (t.kind === "appear") return w.traps[ti] >= 0;
     if (t.kind === "spikes" || t.kind === "pulse") return false;
   }
   const c = at(s, tx, ty);
@@ -415,7 +416,12 @@ export function step(w: World, inputs: [Input, Input], events?: SimEvent[]): Wor
     let fire = false;
     if (t.kind === "pulse") return;
     if (t.kind === "collapse" && t.plate) fire = (pressed & plateBit(t.plate)) !== 0;
-    else if (t.kind === "invisible") {
+    else if (t.kind === "appear") {
+      // someone is standing in the zone, and nobody is where the block will appear
+      fire =
+        ps.some((p) => p.grounded && inRect(t.zone, Math.floor((p.x + PHYS.w / 2) / TILE), Math.floor((p.y + PHYS.h / 2) / TILE))) &&
+        !ps.some((p) => boxAny(p.x, p.y, 0, (tx, ty) => inRect(t.tiles, tx, ty)));
+    } else if (t.kind === "invisible") {
       // revealed by bumping/standing on it (box grown by 3px touches the tiles)
       fire = ps.some((p) => boxAny(p.x, p.y, -3, (tx, ty) => inRect(t.tiles, tx, ty)));
     } else if ("zone" in t && t.zone) {
