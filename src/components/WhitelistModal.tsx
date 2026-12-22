@@ -11,7 +11,7 @@ const isAddr = (a: string) => /^0x[0-9a-fA-F]{40}$/.test(a.trim());
 
 /**
  * Whitelist: paste an EVM wallet, done. No wallet connection or signature.
- * submit_wallet() in Postgres decides the tier (FCFS at Level 3, GTD after a
+ * submit_wallet() in Postgres decides the tier (GTD after a
  * Rush win), enforces any caps and keeps one wallet per player.
  */
 export function WhitelistModal({ onClose }: { onClose: () => void }) {
@@ -66,9 +66,9 @@ export function WhitelistModal({ onClose }: { onClose: () => void }) {
 
         {!eligible && (
           <>
-            <Gecko level={lvl} size={120} animated />
+            <Gecko level={3} size={120} animated />
             <h2>Not yet, little one</h2>
-            <p>Reach <b>Level {fcfsLvl} · Hunter</b> for an FCFS spot. Then clear <b>Reptile Rush</b> with a friend for a guaranteed (GTD) spot.</p>
+            <p>Clear <b>Reptile Rush</b> with a friend and you both get a guaranteed (GTD) spot.</p>
             <button className="btn btn-lg" onClick={onClose}>Keep evolving</button>
           </>
         )}
@@ -88,7 +88,7 @@ export function WhitelistModal({ onClose }: { onClose: () => void }) {
               </div>
             </div>
             {alloc.tier === "fcfs" && (
-              <p className="muted">Want GTD? Clear <Link to="/rush" onClick={onClose}>Reptile Rush</Link> with a friend to upgrade this spot.</p>
+              <p className="muted">Want GTD? Clear <Link to="/" onClick={onClose}>Reptile Rush</Link> with a friend to upgrade this spot.</p>
             )}
             <div className="row-actions">
               <a className="btn btn-white" href={`https://x.com/intent/tweet?text=${encodeURIComponent(shareText)}`} target="_blank" rel="noopener noreferrer">

@@ -1,7 +1,7 @@
 /**
  * In-memory stand-in for the Supabase RPCs, used only when VITE_DEMO=true.
  * Mirrors the real rules closely enough to click through the whole game.
- * Handy URL params in demo mode: ?level=4  ?dna=900  (applied on first load)
+ * Handy URL params in demo mode: ?tasks=done (skip the social tasks)  ?as=friend
  * Nothing here is used in production.
  */
 import type { Api } from "./api";
@@ -12,7 +12,7 @@ const KEY = "reptilio_demo_v1";
 const CONFIG: Record<string, number> = {
   dna_cap: 1500, checkin_points: 50, quiz_cooldown_minutes: 300, quiz_seconds: 60,
   quiz_reward: 60, quiz_wrong_reward: 10, referral_points: 50, referral_max_rewarded: 10,
-  fcfs_level: 3, rush_min_level: 3, fcfs_limit: 1000, gtd_limit: 0, campaign_ends_epoch: 0,
+  fcfs_level: 99, rush_min_level: 3, fcfs_limit: 1000, gtd_limit: 0, campaign_ends_epoch: 0,
 };
 
 const ITEMS: Item[] = [
@@ -33,10 +33,10 @@ const REQS: Requirement[] = [
 ];
 
 const TASKS: Task[] = [
-  { key: "follow", label: "Follow @reptiliorbh on X", points: 100, href: "https://x.com/reptiliorbh", sort: 1 },
-  { key: "like", label: "Like the campaign post", points: 25, href: "https://x.com/reptiliorbh", sort: 2 },
-  { key: "repost", label: "Repost the campaign post", points: 25, href: "https://x.com/reptiliorbh", sort: 3 },
-  { key: "quote", label: "Quote the post with your Reptilio ID", points: 50, href: "https://x.com/reptiliorbh", sort: 4 },
+  { key: "follow", label: "Follow @reptiliorbh", points: 25, href: "https://x.com/intent/follow?screen_name=reptiliorbh", sort: 1 },
+  { key: "like", label: "Like the post", points: 25, href: "https://x.com/intent/like?tweet_id=2131756277542142058", sort: 2 },
+  { key: "repost", label: "Repost the post", points: 25, href: "https://x.com/intent/retweet?tweet_id=2131756277542142058", sort: 3 },
+  { key: "comment", label: "Comment on the post", points: 25, href: "https://x.com/intent/tweet?in_reply_to=2131756277542142058", sort: 4 },
 ];
 
 const QUESTIONS = [
@@ -67,6 +67,7 @@ function load(): Db {
     ledger: [], inventory: { genesis_egg: 1 }, tasks: [], quiz: null, quizCount: 0, correct: 0,
     wallet: null, allocation: null,
   };
+  if (p.get("tasks") === "done") db.tasks = TASKS.map((t) => t.key);
   const dna = Number(p.get("dna"));
   if (dna > 0) db.ledger.push({ amount: dna, kind: "earn", source: "demo", ref: "seed" });
   try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* ignore */ }
@@ -173,7 +174,7 @@ export const demoApi: Api = {
     await wait(500);
     const norm = address.trim().toLowerCase();
     if (!/^0x[0-9a-f]{40}$/.test(norm)) fail("That is not a valid EVM wallet address (0x followed by 40 characters)");
-    const tier = db.rushWon ? "gtd" : db.level >= 3 ? "fcfs" : fail("Reach Level 3 (Hunter) to unlock the whitelist");
+    const tier = db.rushWon ? "gtd" : db.level >= CONFIG.fcfs_level ? "fcfs" : fail("Win Reptile Rush with a friend to unlock the whitelist");
     db.wallet = norm;
     if (!db.allocation || (db.allocation.tier === "fcfs" && tier === "gtd")) {
       db.allocation = { tier, number: tier === "gtd" ? 37 : 412, wallet: norm, claimed_at: new Date().toISOString() };

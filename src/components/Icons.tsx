@@ -114,3 +114,28 @@ export const StarIcon = ({ size, className }: P) => (
     <path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9L12 3.5Z" />
   </svg>
 );
+
+export const FollowIcon = ({ size, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <circle cx="9" cy="8" r="4" />
+    <path d="M2.5 20a6.5 6.5 0 0 1 13 0M19 8v6M16 11h6" />
+  </svg>
+);
+
+export const HeartIcon = ({ size, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.4a4.3 4.3 0 0 1 7.5 2.4C19.5 15.4 12 20 12 20Z" />
+  </svg>
+);
+
+export const RepostIcon = ({ size, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <path d="M4 10V8a3 3 0 0 1 3-3h11M15 2l3 3-3 3M20 14v2a3 3 0 0 1-3 3H6M9 22l-3-3 3-3" />
+  </svg>
+);
+
+export const CommentIcon = ({ size, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <path d="M4 5h16v11H9l-5 4V5Z" />
+  </svg>
+);

@@ -20,6 +20,10 @@ type GameValue = {
   /** Requirements for the player's next level, with how many they hold. */
   nextReqs: { item: Item; need: number; have: number }[];
   canEvolve: boolean;
+  /** Every social task done → Reptile Rush online play is open. */
+  rushUnlocked: boolean;
+  /** How many social tasks are left. */
+  tasksLeft: number;
   run: <T>(fn: () => Promise<T>, apply?: (v: T) => GameState | undefined) => Promise<Result<T>>;
 };
 
@@ -106,6 +110,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   const canEvolve = !!state && state.profile.level < 6 && nextReqs.length > 0 && nextReqs.every((r) => r.have >= r.need);
 
+  const tasksLeft = state ? tasks.filter((t) => !state.tasks_done.includes(t.key)).length : tasks.length;
+  const rushUnlocked = !!state && tasks.length > 0 && tasksLeft === 0;
+
   const value: GameValue = {
     state,
     items,
@@ -119,6 +126,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
     setState,
     nextReqs,
     canEvolve,
+    rushUnlocked,
+    tasksLeft,
     run,
   };
 

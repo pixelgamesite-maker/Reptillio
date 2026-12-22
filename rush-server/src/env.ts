@@ -18,6 +18,8 @@ export type PlayerInfo = {
   banned: boolean;
   won: boolean;
   min_level: number;
+  /** Has finished every social task (follow, like, repost, comment) — unlocks Reptile Rush. */
+  unlocked: boolean;
 };
 
 /**
@@ -41,10 +43,11 @@ export async function playerFromToken(env: Env, token: string): Promise<PlayerIn
   if (!token) return null;
 
   if (env.DEV_AUTH === "true" && token.startsWith("dev:")) {
-    const [, handle = "dev", lvl = "3"] = token.split(":");
+    // dev:<handle>  or  dev:<handle>:locked  (social tasks not done)
+    const [, handle = "dev", flag = ""] = token.split(":");
     return {
       id: `dev-${handle}`, handle, avatar_url: "", reptilio_id: `RPT-DEV-${handle.toUpperCase()}`,
-      level: Number(lvl) || 1, banned: false, won: false, min_level: 3,
+      level: 1, banned: false, won: false, min_level: 0, unlocked: flag !== "locked",
     };
   }
 
@@ -62,7 +65,10 @@ export async function playerFromToken(env: Env, token: string): Promise<PlayerIn
     body: JSON.stringify({ uid: user.id }),
   });
   if (!r.ok) throw new Error(`rush_player failed: ${r.status}`);
-  return (await r.json()) as PlayerInfo | null;
+  const p = (await r.json()) as (Omit<PlayerInfo, "unlocked"> & { unlocked?: boolean }) | null;
+  if (!p) return null;
+  // Before migration 004 the database has no `unlocked`: fall back to the old level rule.
+  return { ...p, unlocked: p.unlocked ?? p.level >= p.min_level };
 }
 
 export async function recordWin(env: Env, body: { room: string; p1: string; p2: string; duration_ms: number; deaths: number }) {

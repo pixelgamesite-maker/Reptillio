@@ -1,14 +1,16 @@
-# Reptilio — Evolve to Claim
+# Reptilio — Reptile Rush whitelist
 
-A gamified whitelist on Robinhood Chain. Players sign in with X, get a free Genesis Egg, earn **DNA**, buy specimens in **the Lab**, and evolve their reptile. **Hunter (Lv 3) unlocks FCFS and Reptile Rush. Clearing Reptile Rush with a friend gives both players GTD.**
+A gamified whitelist on Robinhood Chain. Players sign in with X and do four social tasks (follow @reptiliorbh, then like, repost and comment on the campaign post). That unlocks **Reptile Rush**, a two-player roped-together platformer. **Clearing Reptile Rush with a friend gives both players GTD**, and they paste a wallet to claim it. There is no FCFS tier.
+
+The old Lab / DNA / evolution / quiz / leaderboard backend is still in `schema.sql` (harmless, unused by the site).
 
 React + TypeScript + Vite · Supabase (Postgres + Auth) · Cloudflare Workers + Durable Objects (Rush game server). No wallet library: players paste their wallet address.
 
 ```
 src/
   art/          gecko.ts (the gecko, all 6 levels, as SVG), items.ts (the 6 specimens)
-  pages/        Landing / Lab (/), Rush (/rush, /rush/:code), Den = leaderboard (/den), Callback (/callback)
-  components/   Shell (header + nav), Gecko, ItemsPanel, ActivityPanel, QuizModal, WhitelistModal (wallet box), RushGame
+  pages/        Landing (/ signed out), Rush lobby (/ signed in, /rush/:code), Callback (/callback)
+  components/   Shell (header), Gecko, SocialTasks (the unlock checklist), WhitelistModal (wallet box), RushGame
   hooks/        useAuth (X sign-in, referrals), useGame (state + actions), useSound
   lib/          api.ts (every backend call), demo.ts (offline fake), game.ts, assets.ts,
                 rush.ts (game netcode), voice.ts (WebRTC voice chat)
@@ -17,7 +19,6 @@ rush-server/    Cloudflare Worker + Durable Object rooms (authoritative game ser
 supabase/
   schema.sql                     all tables, rules, RPCs, RLS
   migrations/                    one-time updates for databases set up with an older schema.sql
-  quiz_questions.sql             70 crypto/NFT history questions
 ```
 
 ## Try it without a backend
@@ -27,15 +28,15 @@ npm install
 VITE_DEMO=true npm run dev
 ```
 
-Demo mode fakes the whole backend in the browser. Jump ahead with `?level=4&dna=900` on first load, or clear localStorage to start over. To try Rush locally, also run the game server (below) and open a second browser profile with `?as=friend&level=3`.
+Demo mode fakes the whole backend in the browser. Skip the social tasks with `?tasks=done` on first load, or clear localStorage to start over. To try Rush locally, also run the game server (below) and open a second browser profile with `?as=friend&tasks=done`.
 
 ## Go live
 
-1. **Supabase project** → SQL Editor → run `supabase/schema.sql`, then `supabase/quiz_questions.sql`. Both are safe to re-run.
+1. **Supabase project** → SQL Editor → run `supabase/schema.sql`. It's safe to re-run.
 2. **X login**: Authentication → Providers → enable **X / Twitter (OAuth 2.0)**. Add `https://YOUR-SITE/callback` to Redirect URLs. If your project lists the provider as `twitter`, change `"x"` in `src/hooks/useAuth.tsx`.
 3. **Env**: copy `.env.example` → `.env.local`, then fill in `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (the anon / publishable key, never the secret one).
-4. **Whitelist**: nothing to set up. At Level 3 (or after a Rush win) players paste an EVM wallet; `submit_wallet()` checks the format, keeps one wallet per player and assigns FCFS/GTD.
-5. **Campaign post**: once it's live, point the like/repost/quote tasks at it: `update task_catalog set href = 'https://x.com/reptiliorbh/status/<post id>' where key in ('like','repost','quote');`
+4. **Whitelist**: nothing to set up. After a Rush win players paste an EVM wallet; `submit_wallet()` checks the format, keeps one wallet per player and assigns GTD.
+5. **Campaign post**: the like / repost / comment tasks use X intent links for post `2131756277542142058`. For a new post, change the id in the `task_catalog` insert in `schema.sql` and re-run it (or `update task_catalog set href = ... where key = ...`). To add or drop a task, insert a row or set `active = false`: Rush unlocks when every **active** task is done.
 6. **Make yourself admin**: `update profiles set is_admin = true where handle = 'yourhandle';`
 7. **Reptile Rush server** — see [Reptile Rush](#reptile-rush) below, then set `VITE_RUSH_URL`.
 8. `npm run build` → serve `dist/` (a Caddyfile for SPA routing is included).
@@ -43,35 +44,16 @@ Demo mode fakes the whole backend in the browser. Jump ahead with `?level=4&dna=
 Set up with an older `schema.sql`? Run the migrations you haven't run yet, then re-run `schema.sql`:
 - `002_reptile_rush.sql`: only if you deployed before Reptile Rush existed.
 - `003_wallet_box.sql`: removes the old sign-a-message wallet functions (the wallet box replaces them).
+- `004_social_unlock.sql`: social tasks unlock Rush instead of Level 3, and FCFS is switched off.
 
-## The economy (tuned for a 3–5 day campaign)
+## The gate
 
-| Evolution | Specimen | Cost | Running total |
-|---|---|---|---|
-| Lv 1 Hatchling | Genesis Egg | free | 0 |
-| → Lv 2 Juvenile | Vitality Extract | 100 | 100 |
-| → **Lv 3 Hunter · FCFS + Reptile Rush** | DNA Capsule | 150 | **250** |
-| → Lv 4 Predator | Ancient Scale | 250 | 500 |
-| → Lv 5 Alpha | Mutation Core | 300 | 800 |
-| → Lv 6 Apex | Evolution Catalyst | 400 | 1,200 |
-
-**GTD comes only from winning Reptile Rush** (both players must be Level 3). Levels 4–6 are optional bragging rights for the leaderboard. There's no GTD cap (`gtd_limit = 0`).
-
-| Source | DNA |
+| Step | What it takes |
 |---|---|
-| Missions (follow / like / repost / quote, one-time) | 200 |
-| Daily check-in (per UTC day) | 50 |
-| Quiz: 1 question, 60 s, every 5 h | 60 if correct, 10 if wrong |
-| Referral (paid when the friend reaches Juvenile, max 10) | 50 each |
-| Lifetime cap | 1,500 |
+| Unlock Reptile Rush | Follow @reptiliorbh, like, repost and comment on the campaign post |
+| GTD | Clear all 3 random stages of Reptile Rush with a friend (both get GTD) |
 
-The four missions plus one check-in are exactly 250 DNA, so an engaged player reaches **Hunter (FCFS) on day 1**. To make FCFS a little harder, raise the DNA Capsule price (e.g. 200 means one quiz or a second day is also needed). Every number is a row in `app_config` or `items`, so you can retune live:
-
-```sql
-update app_config set value = 600 where key = 'quiz_cooldown_minutes';  -- 10h quizzes
-update items set price = 350 where key = 'evolution_catalyst';
-update app_config set value = extract(epoch from timestamptz '2026-11-26 18:00Z') where key = 'campaign_ends_epoch';
-```
+Both the game server (`rush_player().unlocked`) and the win recorder (`rush_record_win`) check that the social tasks are done. There's no GTD cap (`gtd_limit = 0`). FCFS is off (`fcfs_level = 99`); set it back to a level to bring it back.
 
 ## How it's protected
 
@@ -80,10 +62,10 @@ update app_config set value = extract(epoch from timestamptz '2026-11-26 18:00Z'
 - **Row locks on every action**, so double-taps can't spend the same DNA twice. Purchases and evolutions are all-or-nothing.
 - **Quiz answers never reach the browser.** `quiz_questions` has no read policy. Options are shuffled per attempt, the server enforces the 60 s limit (+3 s grace) and the cooldown, and a reload resumes the same question instead of rolling a new one.
 - **Whitelist**: players paste a wallet (no connection or signature); the format is checked and a wallet can belong to only one player. It can be changed until the campaign ends. FCFS and GTD are separate pools, capped under an advisory lock. Upgrading FCFS → GTD releases the FCFS slot in the same transaction.
-- **Rush wins can't be faked.** Browsers send only button presses. The game server runs the physics and records a win with the service role; players can't call `rush_record_win()`, and it re-checks both players' level, ban status and the campaign window.
-- Tested against real Postgres (PGlite): `npm run test:db` — 57 checks.
+- **Rush wins can't be faked.** Browsers send only button presses. The game server runs the physics and records a win with the service role; players can't call `rush_record_win()`, and it re-checks both players' social tasks, ban status and the campaign window.
+- Tested against real Postgres (PGlite): `npm run test:db` — 61 checks.
 
-**Known gap:** X missions are honor-system, as in Floks. Checking follows and likes needs the paid X API. Quizzes and check-ins are the backbone instead.
+**Known gap:** X tasks are honor-system: tapping a task opens X and ticks it. Checking follows, likes and replies needs the paid X API.
 
 ## Admin (SQL editor, as an admin user)
 
@@ -99,7 +81,7 @@ Every admin action is written to `admin_audit_logs`.
 
 ## Art
 
-- The gecko and the six specimens are drawn in code, in the same style as the NFT art (ink outlines, flat colour, halftone): `src/art/gecko.ts` and `src/art/items.ts`. The same gecko drawing is used on the site (animated with CSS) and turned into sprite frames for the game, so each player's in-game gecko wears their level's outfit.
+- The gecko and the six specimens are drawn in code, in the same style as the NFT art (ink outlines, flat colour, halftone): `src/art/gecko.ts` and `src/art/items.ts`. The same gecko drawing is used on the site (animated with CSS) and turned into sprite frames for the game, and every player plays as the full-body gecko in their chosen colour.
 - Sounds reuse the two Floks clips, pitch-shifted (`src/hooks/useSound.tsx`).
 
 ## Reptile Rush
@@ -141,7 +123,7 @@ There's a 10-minute limit **per stage**. If time runs out, the same duo replays 
 
 ### How it runs
 
-- **Game server:** `rush-server/` is a Cloudflare Worker with one Durable Object per room. It authenticates players with their Supabase token and checks their level server-side. It runs the 60 Hz simulation, sends 20 snapshots a second, and records wins.
+- **Game server:** `rush-server/` is a Cloudflare Worker with one Durable Object per room. It authenticates players with their Supabase token and checks server-side that they've done the social tasks. It runs the 60 Hz simulation, sends 20 snapshots a second, and records wins.
 - **Browser:** runs the same simulation to predict your own movement instantly, then corrects itself smoothly to the server's version.
 - **Voice:** browser-to-browser WebRTC (audio only). Signaling goes through the room's WebSocket. Cloudflare's TURN relay is the fallback for strict mobile networks.
 
@@ -181,4 +163,4 @@ npx tsx test/net.test.ts                                              # two bot 
 
 - Each account can win once. The same pair winning twice creates no new GTD.
 - A player who already won can still play to help a friend, and only the friend gains GTD.
-- One person running two Level 3 accounts can still play both sides. With no cap, the real gate is reaching Level 3 on both accounts. To tighten it, raise `rush_min_level`, add an X account-age check in `rush_player()`, or set `gtd_limit`.
+- One person running two X accounts can still play both sides. To tighten it, add an X account-age check in `rush_player()`, or set `gtd_limit`.

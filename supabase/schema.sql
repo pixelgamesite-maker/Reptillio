@@ -29,7 +29,7 @@ insert into app_config (key, value) values
   ('quiz_wrong_reward',        10),  -- answered but wrong (0 to disable)
   ('referral_points',          50),  -- paid when the referred player reaches Level 2
   ('referral_max_rewarded',    10),  -- referrals that pay out, per player
-  ('fcfs_level',                3),  -- Hunter: FCFS + unlocks Reptile Rush
+  ('fcfs_level',               99),  -- FCFS off: the whitelist is GTD only, for Reptile Rush winners
   ('rush_min_level',            3),  -- both players need this level to play Rush
   ('fcfs_limit',             1000),  -- 0 = no cap
   ('gtd_limit',                 0),  -- 0 = no cap. GTD comes only from winning Reptile Rush.
@@ -229,12 +229,16 @@ on conflict (target_level, item_key) do nothing;
 
 -- Like/repost/quote point at the profile until the campaign post exists; then
 -- update task_catalog.href to https://x.com/reptiliorbh/status/<post id>.
-insert into task_catalog (key, label, points, href, sort) values
-  ('follow', 'Follow @reptiliorbh on X',          100, 'https://x.com/reptiliorbh', 1),
-  ('like',   'Like the campaign post',          25, 'https://x.com/reptiliorbh', 2),
-  ('repost', 'Repost the campaign post',        25, 'https://x.com/reptiliorbh', 3),
-  ('quote',  'Quote the post with your Reptilio ID', 50, 'https://x.com/reptiliorbh', 4)
-on conflict (key) do nothing;
+-- The social tasks. Finishing ALL active tasks unlocks Reptile Rush.
+-- (X can't tell us whether someone really liked/reposted, so tapping the task
+-- and coming back counts it, like most campaigns.)
+insert into task_catalog (key, label, points, href, sort, active) values
+  ('follow',  'Follow @reptiliorbh',  25, 'https://x.com/intent/follow?screen_name=reptiliorbh', 1, true),
+  ('like',    'Like the post',        25, 'https://x.com/intent/like?tweet_id=2131756277542142058', 2, true),
+  ('repost',  'Repost the post',      25, 'https://x.com/intent/retweet?tweet_id=2131756277542142058', 3, true),
+  ('comment', 'Comment on the post',  25, 'https://x.com/intent/tweet?in_reply_to=2131756277542142058', 4, true)
+on conflict (key) do update set label = excluded.label, href = excluded.href, sort = excluded.sort, active = true;
+update task_catalog set active = false where key not in ('follow', 'like', 'repost', 'comment');
 
 -- ── Helpers (internal — not callable by clients) ──────────────────────
 create or replace function cfg(k text)
@@ -652,7 +656,7 @@ begin
 
   if exists (select 1 from rush_wins where user_id = me) then want := 'gtd';
   elsif p.level >= cfg('fcfs_level') then want := 'fcfs';
-  else raise exception 'Reach Level % (Hunter) to unlock the whitelist', cfg('fcfs_level');
+  else raise exception 'Win Reptile Rush with a friend to unlock the whitelist';
   end if;
 
   if exists (select 1 from wallets where address = norm and user_id <> me) then
@@ -692,13 +696,24 @@ $$;
 
 -- ── Reptile Rush (game server only — service role) ────────────────────
 -- What the game server needs to seat a player. Never callable from browsers.
+-- Has this player done every active social task? (Unlocks Reptile Rush.)
+create or replace function tasks_complete(uid uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select not exists (
+    select 1 from task_catalog t
+    where t.active
+      and not exists (select 1 from user_tasks u where u.user_id = uid and u.task_key = t.key)
+  );
+$$;
+
 create or replace function rush_player(uid uuid)
 returns jsonb language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
     'id', p.id, 'handle', p.handle, 'avatar_url', coalesce(p.avatar_url, ''), 'reptilio_id', p.reptilio_id,
     'level', p.level, 'banned', p.is_banned,
     'won', exists (select 1 from rush_wins where user_id = p.id),
-    'min_level', cfg('rush_min_level')
+    'min_level', cfg('rush_min_level'),
+    'unlocked', tasks_complete(p.id)
   )
   from profiles p where p.id = uid;
 $$;
@@ -715,8 +730,8 @@ begin
   -- lock in a fixed order so two simultaneous results can't deadlock
   if p1 < p2 then a := lock_player(p1); b := lock_player(p2);
   else b := lock_player(p2); a := lock_player(p1); end if;
-  if a.level < cfg('rush_min_level') or b.level < cfg('rush_min_level') then
-    raise exception 'Both players must be Level %', cfg('rush_min_level');
+  if not tasks_complete(a.id) or not tasks_complete(b.id) then
+    raise exception 'Both players must finish the social tasks first';
   end if;
 
   insert into rush_matches (room_code, p1, p2, duration_ms, deaths)
@@ -841,6 +856,7 @@ revoke execute on function award_dna(uuid, int, text, text, text) from public, a
 revoke execute on function is_admin()                            from public, anon, authenticated;
 revoke execute on function player_state(uuid)                    from public, anon, authenticated;
 revoke execute on function rush_player(uuid)                     from public, anon, authenticated;
+revoke execute on function tasks_complete(uuid)                  from public, anon, authenticated;
 revoke execute on function rush_record_win(text, uuid, uuid, int, int) from public, anon, authenticated;
 
 grant execute on function ensure_profile(text)        to authenticated;

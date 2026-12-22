@@ -48,18 +48,18 @@ function connect(code: string, token: string) {
 
 console.log("Reptile Rush — network");
 
-check((await create("dev:low:2")).status === 403, "Level 2 player can't create a room");
-const { body } = await create("dev:alice:3");
+check((await create("dev:low:locked")).status === 403, "player without the social tasks can't create a room");
+const { body } = await create("dev:alice");
 check(!!body.code && /^[A-Z0-9]{6}$/.test(body.code), `room created: ${body.code}`);
 const code = body.code!;
 
-const A = connect(code, "dev:alice:3");
-const B = connect(code, "dev:bob:4");
+const A = connect(code, "dev:alice");
+const B = connect(code, "dev:bob");
 check(!!(await A.waitFor((m) => m.t === "welcome")) && !!(await B.waitFor((m) => m.t === "welcome")), "both players seated");
 
-const low = connect(code, "dev:carol:2");
-check(!!(await low.waitFor((m) => m.t === "err" && /Level 3/.test(m.msg))), "Level 2 friend is turned away");
-const third = connect(code, "dev:dave:5");
+const low = connect(code, "dev:carol:locked");
+check(!!(await low.waitFor((m) => m.t === "err" && /social tasks/.test(m.msg))), "friend without the social tasks is turned away");
+const third = connect(code, "dev:dave");
 check(!!(await third.waitFor((m) => m.t === "err" && /full/.test(m.msg))), "third player gets 'room full'");
 
 A.send({ t: "sig", d: { hello: "voice" } });

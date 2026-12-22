@@ -53,9 +53,10 @@ await as("A", `select ensure_profile('RPT-00001')`); // self-ref on re-login doe
 ok((await sup(`select referred_by from profiles where id=$1`, [ids.A]))[0].referred_by === null, "no self-referral");
 
 console.log("Earning");
-for (const t of ["follow", "like", "repost", "quote"]) await as("B", `select complete_task($1)`, [t]);
+for (const t of ["follow", "like", "repost", "comment"]) await as("B", `select complete_task($1)`, [t]);
 await as("B", `select complete_task('follow')`);
-ok((await st("B")).balance === 200, "4 tasks = 200 DNA, repeat pays nothing");
+ok((await st("B")).balance === 100, "4 social tasks = 100 DNA, repeat pays nothing");
+ok(/Unknown task/.test(await err("B", `select complete_task('quote')`)), "the old quote task is retired");
 const ci = (await as("B", `select daily_checkin() r`))[0].r;
 ok(ci.paid === 50 && ci.state.checked_in_today, "check-in +50");
 ok(/Already checked in/.test(await err("B", `select daily_checkin()`)), "second check-in rejected");
@@ -64,7 +65,7 @@ console.log("Market + evolution");
 ok(/not needed/.test(await err("B", `select purchase_item('dna_capsule')`)), "can't buy items for later levels");
 ok(/not for sale/.test(await err("B", `select purchase_item('genesis_egg')`)), "egg not for sale");
 s = (await as("B", `select purchase_item('vitality_extract') s`))[0].s;
-ok(s.balance === 150 && s.inventory.vitality_extract === 1, "bought Vitality Extract (-100)");
+ok(s.balance === 50 && s.inventory.vitality_extract === 1, "bought Vitality Extract (-100)");
 ok(/already have/.test(await err("B", `select purchase_item('vitality_extract')`)), "can't double-buy");
 let ev = (await as("B", `select evolve() r`))[0].r;
 ok(ev.new_level === 2 && !ev.state.inventory.vitality_extract, "evolved to L2, item consumed");
@@ -113,7 +114,10 @@ await as("A", `select admin_adjust_dna($1, 2000, 'test grant')`, [ids.B]);
 ok((await sup(`select count(*)::int n from admin_audit_logs`))[0].n === 1, "admin action audited");
 await as("B", `select purchase_item('dna_capsule')`); await as("B", `select evolve()`);
 ok((await st("B")).profile.level === 3, "B reached Hunter (Level 3)");
-ok(/Reach Level/.test(await err("A", `select submit_wallet('0x1111111111111111111111111111111111111111')`)), "wallet box locked below Level 3");
+ok(/Win Reptile Rush/.test(await err("B", `select submit_wallet('0x1111111111111111111111111111111111111111')`)), "FCFS is off: only Rush winners can submit a wallet");
+// The FCFS mechanics still work if an admin switches FCFS back on:
+await sup(`update app_config set value = 3 where key='fcfs_level'`);
+ok(/Win Reptile Rush/.test(await err("A", `select submit_wallet('0x1111111111111111111111111111111111111111')`)), "wallet box locked below the FCFS level");
 ok(/valid EVM/.test(await err("B", `select submit_wallet('0x123')`)), "bad address rejected");
 ok(/valid EVM/.test(await err("B", `select submit_wallet('hello')`)), "junk rejected");
 let e = null;
@@ -133,12 +137,14 @@ ok(/permission denied/.test(await err("B", `select rush_record_win('ROOM01', $1,
 ok(/permission denied/.test(await err("B", `select rush_player($1)`, [ids.B])), "rush_player is server-only");
 await db.exec(`set role service_role`);
 let rp = (await db.query(`select rush_player($1) r`, [ids.C])).rows[0].r;
-ok(rp.level === 1 && rp.min_level === 3 && rp.won === false, "server sees C's level + no win");
+ok(rp.unlocked === false && rp.won === false, "server sees C hasn't done the social tasks");
+ok((await db.query(`select rush_player($1) r`, [ids.B])).rows[0].r.unlocked === true, "server sees B has (Rush unlocked)");
 e = null; try { await db.query(`select rush_record_win('ROOM01', $1, $2, 60000, 0)`, [ids.B, ids.C]); } catch (x) { e = x.message; } 
-ok(/must be Level 3/.test(e), "win rejected while partner is below Level 3");
+ok(/social tasks/.test(e), "win rejected while the partner hasn't done the social tasks");
 await db.exec(`reset role`);
-await sup(`update profiles set level = 3 where id=$1`, [ids.C]);
+for (const t of ["follow", "like", "repost", "comment"]) await as("C", `select complete_task($1)`, [t]);
 await db.exec(`set role service_role`);
+ok((await db.query(`select rush_player($1) r`, [ids.C])).rows[0].r.unlocked === true, "finishing the tasks unlocks Rush");
 let rw = (await db.query(`select rush_record_win('ROOM01', $1, $2, 184000, 3) r`, [ids.B, ids.C])).rows[0].r;
 ok(rw.new_winners.length === 2, "duo win recorded for both players");
 rw = (await db.query(`select rush_record_win('ROOM02', $1, $2, 150000, 0) r`, [ids.B, ids.C])).rows[0].r;

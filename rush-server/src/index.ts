@@ -60,7 +60,7 @@ export default {
         const me = await playerFromToken(env, token);
         if (!me) return json({ error: "Sign in first" }, 401, h);
         if (me.banned) return json({ error: "This account is suspended" }, 403, h);
-        if (me.level < me.min_level) return json({ error: `Reach Level ${me.min_level} in the Lab to play` }, 403, h);
+        if (!me.unlocked) return json({ error: "Finish the social tasks to unlock Reptile Rush" }, 403, h);
         for (let attempt = 0; attempt < 5; attempt++) {
           const code = newCode();
           const stub = env.ROOMS.get(env.ROOMS.idFromName(code));

@@ -78,7 +78,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       session,
       signedIn: DEMO ? demoIn : !!session,
       loading,
-      async signInWithX(next = "/lab") {
+      async signInWithX(next = "/") {
         try {
           localStorage.setItem(NEXT_KEY, next);
         } catch {

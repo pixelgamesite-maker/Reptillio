@@ -7,19 +7,17 @@ import { GameProvider } from "./hooks/useGame";
 import { DEMO } from "./lib/supabase";
 import { Gecko } from "./components/Gecko";
 
-import Lab from "./pages/Lab";
-import Den from "./pages/Den";
 import Callback from "./pages/Callback";
 import Rush from "./pages/Rush";
 import Landing from "./pages/Landing";
 
 import "./styles/app.css";
 
-/** "/" — the key art + Connect with X for visitors; the Lab once signed in. */
+/** "/" — the key art + Connect with X for visitors; the Reptile Rush lobby once signed in. */
 function Home() {
   const { signedIn, loading } = useAuth();
-  if (loading) return <div className="center-fill full"><Gecko level={1} size={130} animated /></div>;
-  return signedIn ? <Lab /> : <Landing />;
+  if (loading) return <div className="center-fill full"><Gecko level={3} size={130} animated /></div>;
+  return signedIn ? <Rush /> : <Landing />;
 }
 
 export default function App() {
@@ -34,9 +32,7 @@ export default function App() {
             <Routes>
               <Route path="/" element={<Home />} />
               <Route path="/callback" element={<Callback />} />
-              <Route path="/den" element={<Den />} />
-              <Route path="/lab" element={<Navigate to="/" replace />} />
-              <Route path="/rush" element={<Rush />} />
+              <Route path="/rush" element={<Navigate to="/" replace />} />
               <Route path="/rush/:code" element={<Rush />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

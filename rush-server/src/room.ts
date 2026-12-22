@@ -202,7 +202,7 @@ export class RushRoom {
     }
     if (!info) return this.close(ws, "Session expired — sign in again", -1);
     if (info.banned) return this.close(ws, "This account is suspended", -1);
-    if (info.level < info.min_level) return this.close(ws, `Reach Level ${info.min_level} in the Lab to play Reptile Rush`, -1);
+    if (!info.unlocked) return this.close(ws, "Finish the social tasks to unlock Reptile Rush", -1);
 
     // Reconnect to your own seat, or take a free one.
     let idx = this.seats.findIndex((s) => s?.info.id === info!.id) as 0 | 1 | -1;

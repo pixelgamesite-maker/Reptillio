@@ -7,13 +7,13 @@ import { Shell } from "../components/Shell";
 import { Gecko } from "../components/Gecko";
 import { RushGame, StageBackdrop } from "../components/RushGame";
 import { WhitelistModal } from "../components/WhitelistModal";
+import { SocialTasks, useSocialTask } from "../components/SocialTasks";
 import { CheckIcon, LockIcon, XGlyph } from "../components/Icons";
 import { RushClient, createRoom, fetchIce, rushToken } from "../lib/rush";
 import { PracticeClient } from "../lib/practice";
 import { Voice } from "../lib/voice";
 import { DEMO } from "../lib/supabase";
 import { markDemoRushWin } from "../lib/demo";
-import { levelName } from "../lib/game";
 import { RUSH_SKINS, cleanSkin, type RoomStatus, type RushSkin, type SeatView } from "../../shared/rush/protocol";
 import { inExitNow, type World } from "../../shared/rush/sim";
 import { STAGES, STAGE_INFO, randomRun } from "../../shared/rush/stage";
@@ -134,6 +134,10 @@ function RotateHint() {
 }
 
 // ── layout: title, the duo on a floating island, one control bar ─────────
+/** Everyone plays as the same full-body gecko (there are no levels any more). */
+const GECKO_LEVEL = 3;
+const GECKO_LEVELS: [number, number] = [GECKO_LEVEL, GECKO_LEVEL];
+
 function Lobby({ onHelp, island, dock }: { onHelp: () => void; island: ReactNode; dock: ReactNode }) {
   const [stage] = useState(() => Math.floor(Math.random() * STAGES.length));
   const { state } = useGame();
@@ -176,7 +180,7 @@ function Island({ me, partner, onSkin }: {
       <div className="island">
         <div className={`isl-gecko ${me.ready ? "is-ready" : ""} ${me.speaking ? "is-speaking" : ""}`}>
           {me.ready && <span className="isl-flag">READY</span>}
-          <Gecko level={Math.max(3, me.level)} skin={me.skin} size={partner !== undefined ? 150 : 190} animated />
+          <Gecko level={GECKO_LEVEL} skin={me.skin} size={partner !== undefined ? 150 : 190} animated />
         </div>
         {partner !== undefined && (
           <>
@@ -184,11 +188,11 @@ function Island({ me, partner, onSkin }: {
             {partner ? (
               <div className={`isl-gecko ${partner.ready ? "is-ready" : ""} ${partner.away ? "is-away" : ""} ${partner.speaking ? "is-speaking" : ""}`}>
                 {partner.ready && <span className="isl-flag">READY</span>}
-                <Gecko level={Math.max(3, partner.level)} skin={pSkin as RushSkin} size={150} animated flip />
+                <Gecko level={GECKO_LEVEL} skin={pSkin as RushSkin} size={150} animated flip />
               </div>
             ) : (
               <div className="isl-gecko is-ghost">
-                <Gecko level={3} size={150} flip />
+                <Gecko level={GECKO_LEVEL} size={150} flip />
                 <span className="ghost-plus">?</span>
               </div>
             )}
@@ -239,7 +243,7 @@ function HowToPlay({ onClose }: { onClose: () => void }) {
 }
 
 // ── page ───────────────────────────────────────────────────────────────
-/** /rush and /rush/:code */
+/** "/" (signed in) and /rush/:code */
 export default function Rush() {
   const { code } = useParams();
   const [practice, setPractice] = useState(false);
@@ -252,27 +256,26 @@ export default function Rush() {
 
 function RushHome({ onPractice }: { onPractice: () => void }) {
   const { signedIn, signInWithX } = useAuth();
-  const { state, loading } = useGame();
+  const { state, loading, tasks, rushUnlocked, tasksLeft } = useGame();
   const navigate = useNavigate();
   const { play } = useSound();
   const [skin, setSkin] = useSkin();
   const [mode, setMode] = useState<"online" | "practice">("online");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const social = useSocialTask(setErr);
   const [join, setJoin] = useState("");
   const [help, setHelp] = useState(false);
   const [wl, setWl] = useState(false);
 
-  const minLevel = state?.config.rush_min_level ?? 3;
-  const level = state?.profile.level ?? 3;
-  const locked = signedIn && !!state && level < minLevel;
+  const locked = signedIn && !!state && !rushUnlocked;
   const won = !!state?.rush?.won;
 
   async function create() {
     setBusy(true);
     setErr("");
     try {
-      const token = await rushToken(state?.profile.handle, state?.profile.level);
+      const token = await rushToken(state?.profile.handle, rushUnlocked);
       const { code } = await createRoom(token);
       play("select");
       navigate(`/rush/${code}`);
@@ -286,11 +289,11 @@ function RushHome({ onPractice }: { onPractice: () => void }) {
   const primary = mode === "practice"
     ? () => { goLandscape(); onPractice(); }
     : !signedIn
-      ? () => signInWithX("/rush")
+      ? () => signInWithX("/")
       : loading || !state
         ? null
         : locked
-          ? () => navigate("/")
+          ? social.next && !social.busy ? () => social.doTask(social.next!.key, social.next!.href) : null
           : busy
             ? null
             : create;
@@ -300,7 +303,7 @@ function RushHome({ onPractice }: { onPractice: () => void }) {
     <>
       <Lobby
         onHelp={() => setHelp(true)}
-        island={<Island me={{ level, skin, handle: state?.profile.handle }} partner={mode === "online" && !locked ? null : undefined} onSkin={setSkin} />}
+        island={<Island me={{ level: GECKO_LEVEL, skin, handle: state?.profile.handle }} partner={mode === "online" && !locked ? null : undefined} onSkin={setSkin} />}
         dock={
           <>
             <div className="dock-main">
@@ -312,17 +315,22 @@ function RushHome({ onPractice }: { onPractice: () => void }) {
                   Practice
                 </button>
               </div>
+              {locked && mode === "online" ? (
+                <div className="unlock">
+                  <p className="unlock-title"><LockIcon size={15} /> Do these on X to unlock online play <small>{tasks.length - tasksLeft}/{tasks.length}</small></p>
+                  <SocialTasks onError={setErr} />
+                </div>
+              ) : (
               <p className="dock-copy">
                 {mode === "practice"
                   ? "Learn the stages alone: WASD drives one gecko, the arrow keys the other. Doesn't count toward GTD."
                   : !signedIn
-                    ? "Sign in with X, invite a friend, clear the run together. You both win GTD."
-                    : locked
-                      ? `Online play opens at Level ${minLevel} (${levelName(minLevel)}). You can practise now.`
-                      : won
+                    ? "Sign in with X, do the quick social tasks, then clear the run with a friend. You both win GTD."
+                    : won
                         ? "You've already won GTD. Play again to help a friend get theirs."
                         : "Create a room, send the link to a friend, and clear it together. You both win GTD."}
               </p>
+              )}
             </div>
             <div className="dock-side">
               {mode === "online" && signedIn && !locked && (
@@ -343,7 +351,9 @@ function RushHome({ onPractice }: { onPractice: () => void }) {
                 <button className="btn btn-gold" onClick={() => setWl(true)}>Submit wallet</button>
               )}
               {locked && mode === "online" ? (
-                <Link className="go-btn is-locked" to="/"><LockIcon size={20} /> Lab</Link>
+                <button className="go-btn is-locked" disabled={!primary} onClick={() => primary?.()} aria-label="Do the next social task">
+                  <LockIcon size={20} /> {tasks.length - tasksLeft}/{tasks.length}
+                </button>
               ) : (
                 <button className="go-btn" disabled={!primary} onClick={() => primary?.()}>
                   {mode === "online" && !signedIn ? <><XGlyph size={18} /> Sign in</> : <>{mode === "practice" ? "Practice" : busy ? "…" : "Play"} <span className="go-tri" aria-hidden="true" /></>}
@@ -362,7 +372,6 @@ function RushHome({ onPractice }: { onPractice: () => void }) {
 
 // ── practice ───────────────────────────────────────────────────────────
 function PracticeGame({ onExit }: { onExit: () => void }) {
-  const { state } = useGame();
   const { play } = useSound();
   const [skin] = useSkin();
   const [note, setNote] = useState("");
@@ -400,13 +409,13 @@ function PracticeGame({ onExit }: { onExit: () => void }) {
     if (hud.current) hud.current.textContent = `Practice · Stage ${w.leg + 1}/${w.run.length} · ☠ ${w.deaths}`;
   }, [done, exitHint]);
 
-  const level = state?.profile.level ?? 3;
+  const level = GECKO_LEVEL;
   const skins = useMemo<[RushSkin, RushSkin]>(() => [skin, skin === "pink" ? "green" : "pink"], [skin]);
 
   return (
     <div className="rush-play">
       <RotateHint />
-      <RushGame client={client} names={["WASD", "ARROWS"]} levels={[Math.max(3, level), Math.max(3, level)]} skins={skins} onFrame={onFrame} />
+      <RushGame client={client} names={["WASD", "ARROWS"]} levels={GECKO_LEVELS} skins={skins} onFrame={onFrame} />
       <div className="rush-hud">
         <button className="hud-exit" aria-label="Leave practice" onClick={() => { leaveFullscreen(); onExit(); }}>×</button>
         <span ref={hud} className="rush-hud-text" />
@@ -441,8 +450,10 @@ function PracticeGame({ onExit }: { onExit: () => void }) {
 type Result = { kind: "won"; ms: number; deaths: number; youWon: boolean; recorded: boolean; error?: string } | { kind: "timeout" };
 
 function RushRoom({ code }: { code: string }) {
-  const { state, refresh } = useGame();
+  const { state, refresh, rushUnlocked, tasks, tasksLeft } = useGame();
   const { signedIn, signInWithX } = useAuth();
+  const [taskErr, setTaskErr] = useState("");
+  const social = useSocialTask(setTaskErr);
   const { play } = useSound();
   const navigate = useNavigate();
   const [skin, setSkinLocal] = useSkin();
@@ -472,7 +483,7 @@ function RushRoom({ code }: { code: string }) {
   const restart = useRestart(useCallback(() => client?.restart(), [client]), flash);
   const exitHint = useExitHint(flash);
 
-  const canJoin = signedIn && !!state && state.profile.level >= (state.config.rush_min_level ?? 3);
+  const canJoin = signedIn && !!state && rushUnlocked;
 
   // Connect once per room.
   useEffect(() => {
@@ -480,7 +491,7 @@ function RushRoom({ code }: { code: string }) {
     let c: RushClient | null = null;
     let cancelled = false;
     (async () => {
-      const token = await rushToken(state?.profile.handle, state?.profile.level);
+      const token = await rushToken(state?.profile.handle, rushUnlocked);
       if (cancelled) return;
       c = new RushClient(code, token, {
         onRoom: (s, st, cd, p) => {
@@ -546,7 +557,6 @@ function RushRoom({ code }: { code: string }) {
   const me = client ? seats[client.seat] : null;
   const partner = client ? seats[client.seat === 0 ? 1 : 0] : null;
   const names = useMemo<[string, string]>(() => [seats[0]?.handle ?? "P1", seats[1]?.handle ?? "P2"], [seats]);
-  const levels = useMemo<[number, number]>(() => [seats[0]?.level ?? 3, seats[1]?.level ?? 3], [seats]);
   const skins = useMemo<[RushSkin, RushSkin]>(() => [cleanSkin(seats[0]?.skin, "green"), cleanSkin(seats[1]?.skin, "pink")], [seats]);
   const invite = `${window.location.origin}/rush/${code}`;
   const voice = voiceRef.current;
@@ -592,10 +602,8 @@ function RushRoom({ code }: { code: string }) {
   useEnter(readyAction);
 
   if (!inGame) {
-    const minLevel = state?.config.rush_min_level ?? 3;
-    const tooLow = !!state && state.profile.level < minLevel;
-    const blocker = !signedIn ? "signin" : tooLow ? "level" : fatal ? "fatal" : null;
-    const myLevel = me?.level ?? state?.profile.level ?? 3;
+    const blocker = !signedIn ? "signin" : state && !rushUnlocked ? "tasks" : fatal ? "fatal" : null;
+    const myLevel = GECKO_LEVEL;
 
     return (
       <>
@@ -608,7 +616,7 @@ function RushRoom({ code }: { code: string }) {
                 blocker
                   ? undefined
                   : partner
-                    ? { level: partner.level, skin: cleanSkin(partner.skin, "pink"), handle: partner.handle, ready: partner.ready, away: !partner.connected, speaking: !!voice && voice.level("remote") > 0.04 }
+                    ? { level: GECKO_LEVEL, skin: cleanSkin(partner.skin, "pink"), handle: partner.handle, ready: partner.ready, away: !partner.connected, speaking: !!voice && voice.level("remote") > 0.04 }
                     : null
               }
               onSkin={blocker ? undefined : setSkin}
@@ -618,15 +626,20 @@ function RushRoom({ code }: { code: string }) {
             <>
               <div className="dock-main">
                 <div className="room-chip"><small>Room</small><b>{code}</b></div>
+                {blocker === "tasks" ? (
+                <div className="unlock">
+                  <p className="unlock-title"><LockIcon size={15} /> Do these on X to join this room <small>{tasks.length - tasksLeft}/{tasks.length}</small></p>
+                  <SocialTasks onError={setTaskErr} />
+                  {taskErr && <p className="note bad">{taskErr}</p>}
+                </div>
+                ) : (
                 <p className="dock-copy">
                   {blocker === "signin"
                     ? "Sign in with X to join this room."
-                    : blocker === "level"
-                      ? `Reptile Rush opens at Level ${minLevel} (${levelName(minLevel)}). This invite still works once you get there.`
-                      : blocker === "fatal"
+                    : blocker === "fatal"
                         ? fatal
                         : !partner
-                          ? `Send the link to a friend who's Level ${minLevel} or higher.`
+                          ? "Send the link to a friend. They'll need to do the quick X tasks too."
                           : me?.ready && partner.ready
                             ? "Starting…"
                             : me?.ready
@@ -635,14 +648,24 @@ function RushRoom({ code }: { code: string }) {
                                 ? `@${partner.handle} is ready. Your turn!`
                                 : "Both here. Talk it through, then ready up."}
                 </p>
+                )}
               </div>
               <div className="dock-side">
                 {blocker === "signin" && <button className="go-btn" onClick={() => signInWithX(`/rush/${code}`)}><XGlyph size={18} /> Sign in</button>}
-                {blocker === "level" && <Link className="go-btn" to="/">Lab <span className="go-tri" aria-hidden="true" /></Link>}
+                {blocker === "tasks" && (
+                  <button
+                    className="go-btn is-locked"
+                    disabled={!social.next || !!social.busy}
+                    onClick={() => social.next && social.doTask(social.next.key, social.next.href)}
+                    aria-label="Do the next social task"
+                  >
+                    <LockIcon size={20} /> {tasks.length - tasksLeft}/{tasks.length}
+                  </button>
+                )}
                 {blocker === "fatal" && (
                   <>
                     <button className="btn" onClick={() => window.location.reload()}>Try again</button>
-                    <Link className="btn btn-white" to="/rush">New room</Link>
+                    <Link className="btn btn-white" to="/">New room</Link>
                   </>
                 )}
                 {!blocker && (
@@ -679,7 +702,7 @@ function RushRoom({ code }: { code: string }) {
               </div>
               <div className="dock-foot">
                 {note && <span className="note">{note}</span>}
-                <button className="link-btn" onClick={() => navigate("/rush")}>Leave room</button>
+                <button className="link-btn" onClick={() => navigate("/")}>Leave room</button>
               </div>
             </>
           }
@@ -695,9 +718,9 @@ function RushRoom({ code }: { code: string }) {
       {client && (
         <div className="rush-play">
           <RotateHint />
-          <RushGame client={client} names={names} levels={levels} skins={skins} onFrame={onFrame} />
+          <RushGame client={client} names={names} levels={GECKO_LEVELS} skins={skins} onFrame={onFrame} />
           <div className="rush-hud">
-            <button className="hud-exit" aria-label="Leave match" onClick={() => { if (window.confirm("Leave this match? Your partner will be sent back to the lobby.")) { leaveFullscreen(); navigate("/rush"); } }}>×</button>
+            <button className="hud-exit" aria-label="Leave match" onClick={() => { if (window.confirm("Leave this match? Your partner will be sent back to the lobby.")) { leaveFullscreen(); navigate("/"); } }}>×</button>
             <span ref={hud} className="rush-hud-text" />
             <button className="hud-btn" title="Restart this stage (R)" aria-label="Restart this stage" onClick={restart}>↻</button>
             <button className={`hud-btn ${voice?.micOn ? (voice.muted ? "" : "is-on") : ""}`} onClick={() => (voice?.micOn ? voice.setMuted(!voice.muted) : toggleVoice())}>
@@ -725,8 +748,8 @@ function RushRoom({ code }: { code: string }) {
                   <>
                     <span className="eyebrow">Run cleared</span>
                     <Island
-                      me={{ level: me?.level ?? 3, skin: cleanSkin(me?.skin, "green"), handle: me?.handle }}
-                      partner={partner ? { level: partner.level, skin: cleanSkin(partner.skin, "pink"), handle: partner.handle } : undefined}
+                      me={{ level: GECKO_LEVEL, skin: cleanSkin(me?.skin, "green"), handle: me?.handle }}
+                      partner={partner ? { level: GECKO_LEVEL, skin: cleanSkin(partner.skin, "pink"), handle: partner.handle } : undefined}
                     />
                     <h2>{result.youWon ? "GTD unlocked! 👑" : "Cleared!"}</h2>
                     <p className="muted">{Math.floor(result.ms / 60000)}:{String(Math.floor((result.ms % 60000) / 1000)).padStart(2, "0")} · {result.deaths} falls</p>

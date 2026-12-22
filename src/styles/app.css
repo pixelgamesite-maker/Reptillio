@@ -578,7 +578,7 @@ a.rush-card:hover { transform: translateY(-1px); }
   .room-chip { align-self: center; }
 }
 @media (max-width: 760px) {
-  .rh { padding-bottom: 96px; }
+  .rh { padding-bottom: 16px; }
   .island { padding: 0 24px; }
   .island .gecko { width: 120px !important; height: 160px !important; }
   .isl-rope { width: 80px; bottom: 48px; }
@@ -714,3 +714,24 @@ a.rush-card:hover { transform: translateY(-1px); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition: none !important; }
 }
+
+/* ── Social tasks (unlock Reptile Rush) ───────────────────────────────── */
+.unlock { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.unlock-title { font-weight: 900; font-size: 0.88rem; display: flex; align-items: center; gap: 6px; }
+.unlock-title small { font-weight: 800; opacity: 0.6; }
+.social-tasks { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.social-task {
+  width: 100%; min-height: 42px; padding: 6px 10px; border: 2px solid var(--ink); border-radius: 12px;
+  background: #fff; font-weight: 900; font-size: 0.88rem; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  box-shadow: var(--shadow-sm); cursor: pointer; transition: transform 0.12s ease;
+}
+.social-task:hover:not(:disabled) { transform: translateY(-1px); }
+.social-task:disabled { cursor: default; }
+.social-task.is-done { background: var(--green-3); box-shadow: none; }
+.social-task.is-done .social-ic { background: var(--green); }
+.social-ic { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--ink); display: grid; place-items: center; flex: none; background: var(--gold); }
+@media (max-width: 860px) { .unlock-title { justify-content: center; } }
+@media (max-width: 520px) { .social-tasks { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.menu-stats-2 { grid-template-columns: 1fr 1fr; }
+.isl-signs:has(> .isl-sign:only-child) { padding: 0; justify-content: center; }
+.isl-signs .isl-sign:only-child { max-width: none; }

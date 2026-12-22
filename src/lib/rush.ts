@@ -14,8 +14,8 @@ import type { RoomStatus, SeatView, ServerMsg } from "../../shared/rush/protocol
 export const RUSH_URL = (String(import.meta.env.VITE_RUSH_URL || "").replace(/[^\x21-\x7E]/g, "") || "http://127.0.0.1:8787").replace(/\/+$/, "");
 
 /** Supabase access token, or a dev token in demo mode (server must run with DEV_AUTH=true). */
-export async function rushToken(demoHandle?: string, demoLevel?: number) {
-  if (DEMO) return `dev:${demoHandle ?? "reptile_fan"}:${demoLevel ?? 3}`;
+export async function rushToken(demoHandle?: string, demoUnlocked = true) {
+  if (DEMO) return `dev:${demoHandle ?? "reptile_fan"}${demoUnlocked ? "" : ":locked"}`;
   const { data } = await supabase.auth.getSession();
   return data.session?.access_token ?? "";
 }

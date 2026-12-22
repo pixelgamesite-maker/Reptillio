@@ -1,4 +1,3 @@
-import { Link } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import { useSound } from "../hooks/useSound";
 import { LINKS } from "../lib/assets";
@@ -34,7 +33,6 @@ export default function Landing() {
         <div className="hero-shade" aria-hidden="true" />
         <header className="hero-bar">
           <Logo />
-          <Link to="/den" className="btn btn-sm btn-white">Leaderboard</Link>
         </header>
         <div className="hero-copy">
           <h1 className="wordmark">Reptilio</h1>
@@ -42,7 +40,7 @@ export default function Landing() {
             <XGlyph size={20} />
             <span>Connect with X</span>
           </button>
-          <p className="hero-note">Free Genesis Egg when you sign in · No wallet needed to play</p>
+          <p className="hero-note">Free to play · No wallet needed to play</p>
         </div>
       </section>
 
@@ -50,25 +48,25 @@ export default function Landing() {
         <h2>How it works</h2>
         <div className="how-grid">
           <article className="how-card card">
-            <div className="how-art tone-sky"><Gecko level={1} size={110} animated /></div>
+            <div className="how-art tone-sky"><Gecko level={3} size={110} animated /></div>
             <span className="how-step">1</span>
-            <h3>Earn DNA</h3>
-            <p>Check in daily, answer a crypto history quiz every few hours and finish a few missions on X.</p>
+            <h3>Sign in with X</h3>
+            <p>One tap with your X account. No wallet, no forms.</p>
           </article>
           <article className="how-card card">
-            <div className="how-art tone-green"><Gecko level={3} size={110} animated /></div>
+            <div className="how-art tone-green"><Gecko level={3} skin="blue" size={110} animated /></div>
             <span className="how-step">2</span>
-            <h3>Evolve</h3>
-            <p>Spend DNA on specimens to evolve. Reach <b>Hunter</b> (Level 3) and you can submit a wallet for an <b>FCFS</b> spot.</p>
+            <h3>Unlock the game</h3>
+            <p>Follow <b>@reptiliorbh</b>, then like, repost and comment on the campaign post. That opens Reptile Rush.</p>
           </article>
           <article className="how-card card">
             <div className="how-art tone-gold duo">
-              <Gecko level={5} size={90} animated />
-              <Gecko level={5} skin="pink" size={90} animated flip />
+              <Gecko level={3} size={90} animated />
+              <Gecko level={3} skin="pink" size={90} animated flip />
             </div>
             <span className="how-step">3</span>
             <h3>Beat Reptile Rush</h3>
-            <p>Team up with a friend in a roped-together rage platformer. Clear it and you <b>both</b> get <b>GTD</b>.</p>
+            <p>Team up with a friend in a roped-together rage platformer. Clear it and you <b>both</b> get <b>GTD</b>, then paste your wallet.</p>
           </article>
         </div>
         <button className="btn btn-lg" disabled={loading} onClick={connect}>
@@ -79,7 +77,6 @@ export default function Landing() {
       <footer className="foot">
         <span>© Reptilio</span>
         <a href={LINKS.x} target="_blank" rel="noopener noreferrer"><XGlyph size={14} /> @reptiliorbh</a>
-        <Link to="/den">Leaderboard</Link>
       </footer>
     </div>
   );
