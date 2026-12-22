@@ -7,7 +7,7 @@
 import { STAGES, type BotStep, type Trap } from "./stage";
 import { PHYS, TILE, pulseIn, type World } from "./sim";
 
-export type Ctl = { l?: boolean; r?: boolean; jump?: boolean; press?: boolean; anchor?: boolean };
+export type Ctl = { l?: boolean; r?: boolean; jump?: boolean; press?: boolean };
 export type Phase = { name: string; run: (w: World, t: number) => [Ctl, Ctl] | "done"; maxSec?: number };
 
 export const cx = (w: World, i: number) => (w.players[i].x + PHYS.w / 2) / TILE;
@@ -15,9 +15,15 @@ export const feet = (w: World, i: number) => (w.players[i].y + PHYS.h) / TILE;
 const rowsOf = (w: World) => STAGES[w.stage].rows;
 const solid = (w: World, tx: number, ty: number) => {
   const c = rowsOf(w)[ty]?.[tx];
-  return c === "#" || c === "A" || c === "B";
+  if (c === "#" || c === "A" || c === "B") return true;
+  // the bot knows where the invisible blocks are (they're solid even before they show)
+  const s = STAGES[w.stage];
+  const t = tx >= 0 && tx < s.w && ty >= 0 && ty < s.h ? s.traps[s.trapAt[ty * s.w + tx]] : undefined;
+  return t?.kind === "invisible";
 };
 const none = (c: Ctl) => !Object.keys(c).length;
+/** standing still on the ground (so a lagging view can't call a step done while the gecko is still sliding) */
+const settled = (w: World, i: number) => w.players[i].grounded && Math.abs(w.players[i].vx) < 1;
 const pair = (i: number, c: Ctl): [Ctl, Ctl] => (i === 0 ? [c, {}] : [{}, c]);
 
 /** Walk toward tile x; hop visible walls and gaps automatically (unless flat). */
@@ -57,7 +63,7 @@ const solo = (name: string, i: number, x: number, tol = 0.1): Phase => ({
   name,
   run: (w) => {
     const c = go(w, i, x, tol);
-    return none(c) && w.players[i].grounded ? "done" : pair(i, c);
+    return none(c) && settled(w, i) ? "done" : pair(i, c);
   },
 });
 /** Run right, take off at jumpX (full-height jump), done once grounded past landX. */
@@ -75,24 +81,24 @@ const hop = (name: string, i: number, jumpX: number, landX: number): Phase => ({
   maxSec: 6,
 });
 
-/** Co-op climb of a 4-tile wall whose face is at tile column `wallX`. */
-const climb = (wallX: number): Phase[] => [
+/** Co-op climb of a 4-tile wall whose face is at tile column `wallX`, from floor row `base`. */
+const climb = (wallX: number, base = 15): Phase[] => [
   walk("both to the wall", wallX - 3, wallX - 0.34),
   { name: "P1 onto P2's head", run: (w) => {
       const p = w.players[0], q = w.players[1];
       if (p.grounded && Math.abs(p.y + PHYS.h - q.y) < 1) return "done";
-      if (p.grounded && feet(w, 0) > 14.9) return [{ press: true, jump: true }, {}];
+      if (p.grounded && feet(w, 0) > base - 0.1) return [{ press: true, jump: true }, {}];
       return [{ jump: p.vy < 0, r: cx(w, 0) < cx(w, 1) - 0.05 }, {}];
     } },
   { name: "P1 jumps onto the wall", run: (w, t) => {
       const p = w.players[0];
-      if (t > 0.1 && p.grounded && feet(w, 0) < 11.1) return "done";
-      return [{ press: p.grounded && feet(w, 0) > 13.5, jump: true, r: true }, {}];
+      if (t > 0.1 && p.grounded && feet(w, 0) < base - 3.9) return "done";
+      return [{ press: p.grounded && feet(w, 0) > base - 1.5, jump: true, r: true }, {}];
     }, maxSec: 2 },
   solo("P1 steps to the edge", 0, wallX + 0.45),
-  { name: "P1 anchors + reels P2 up", run: (w) => {
-      if (w.players[1].grounded && feet(w, 1) < 11.1 && cx(w, 1) > wallX + 0.2) return "done";
-      return [{ anchor: true, jump: true }, { r: true }];
+  { name: "P1 walks away from the edge → pulls P2 up", run: (w) => {
+      if (w.players[1].grounded && feet(w, 1) < base - 3.9 && cx(w, 1) > wallX + 0.2) return "done";
+      return [{ r: true }, { r: true }];
     }, maxSec: 6 },
 ];
 
@@ -107,23 +113,23 @@ function compile(stage: number, st: BotStep, n: number): Phase[] {
     case "hop":
       return [hop(`${tag} P${st.i + 1} ${st.jx}→${st.lx}`, st.i, st.jx, st.lx)];
     case "climb":
-      return climb(st.c).map((p) => ({ ...p, name: `${tag} ${st.c}: ${p.name}` }));
+      return climb(st.c, st.base).map((p) => ({ ...p, name: `${tag} ${st.c}: ${p.name}` }));
     case "plateGate": {
       const p = st.p;
       return [
-        { name: `${tag} P1 holds the plate`, run: (w) => { const c = go(w, 0, p + 0.5, 0.1); return none(c) ? "done" : [c, go(w, 1, p + 1.4)]; } },
-        { name: `${tag} P2 through the gate to the far plate`, run: (w) => { const c = go(w, 1, p + 7.5, 0.1); return none(c) ? "done" : [{}, c]; } },
+        { name: `${tag} P1 holds the plate`, run: (w) => { const c = go(w, 0, p + 0.5, 0.1); return none(c) && settled(w, 0) ? "done" : [c, go(w, 1, p + 1.4)]; } },
+        { name: `${tag} P2 through the gate to the far plate`, run: (w) => { const c = go(w, 1, p + 7.5, 0.1); return none(c) && settled(w, 1) ? "done" : [{}, c]; } },
         { name: `${tag} P1 through the gate`, run: (w) => { const c = go(w, 0, p + 9, 0.2); return none(c) ? "done" : [c, {}]; } },
       ];
     }
     case "well": {
       const x = st.w;
       return [
-        { name: `${tag} P2 drops into the well`, run: (w) => { const c = go(w, 1, x + 0.5, 0.1); return !none(c) || !w.players[1].grounded ? [go(w, 0, x - 1.8), c] : "done"; } },
-        { name: `${tag} P1 hops the well, through the gate`, run: (w) => { const c = go(w, 0, x + 5.5, 0.1); return !none(c) || !w.players[0].grounded ? [c, {}] : "done"; } },
-        { name: `${tag} P1 anchors on the far plate + reels P2 out`, run: (w) => {
+        { name: `${tag} P2 drops into the well`, run: (w) => { const c = go(w, 1, x + 0.5, 0.1); return !none(c) || !settled(w, 1) ? [go(w, 0, x - 1.8), c] : "done"; } },
+        { name: `${tag} P1 hops the well, through the gate`, run: (w) => { const c = go(w, 0, x + 5.5, 0.1); return !none(c) || !settled(w, 0) ? [c, {}] : "done"; } },
+        { name: `${tag} P1 walks away on the far plate → pulls P2 out`, run: (w) => {
             if (w.players[1].grounded && feet(w, 1) < 11.1 && cx(w, 1) > x + 3.5) return "done";
-            return [{ anchor: true, jump: true }, { r: true, jump: w.players[1].vy < 0 }];
+            return [{ r: true }, { r: true, jump: w.players[1].vy < 0 }];
           }, maxSec: 8 },
       ];
     }
@@ -149,7 +155,9 @@ export function stagePhases(stage: number): Phase[] {
   return STAGES[stage].script.flatMap((st, n) => compile(stage, st, n));
 }
 
-/** Phases for a whole run of stages. */
+/** Phases for a whole run of stages. A stage can end mid-phase (e.g. a jump that lands in the exit), so each phase stops once its stage is over. */
 export function runPhases(run: number[]): Phase[] {
-  return run.flatMap((k) => stagePhases(k));
+  return run.flatMap((k, leg) =>
+    stagePhases(k).map((p): Phase => ({ ...p, run: (w, t) => (w.leg !== leg || w.status !== "playing" ? "done" : p.run(w, t)) }))
+  );
 }

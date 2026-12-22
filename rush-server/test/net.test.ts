@@ -89,7 +89,7 @@ while (Date.now() - started < 240_000) {
     if (r === "done") { phase++; phaseStart = Date.now(); continue; }
     r.forEach((c, i) => {
       if (c.press) jp[i]++;
-      const [b, j] = encodeInput({ left: !!c.l, right: !!c.r, jump: !!c.jump || !!c.press, anchor: !!c.anchor, jp: jp[i] });
+      const [b, j] = encodeInput({ left: !!c.l, right: !!c.r, jump: !!c.jump || !!c.press, jp: jp[i] });
       clients[i].send({ t: "in", s: ++seq, b, jp: j });
     });
   }

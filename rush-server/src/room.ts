@@ -1,5 +1,5 @@
 import { randomRun } from "../../shared/rush/stage";
-import { DT, NO_INPUT, decodeInput, newWorld, packWorld, restartStage, step, type Input, type SimEvent, type World } from "../../shared/rush/sim";
+import { DT, NO_INPUT, decodeInput, encodeInput, newWorld, packWorld, restartStage, step, type Input, type SimEvent, type World } from "../../shared/rush/sim";
 import { COUNTDOWN_MS, RECONNECT_GRACE_MS, SNAPSHOT_EVERY, cleanSkin, type ClientMsg, type RoomStatus, type SeatView, type ServerMsg } from "../../shared/rush/protocol";
 import { playerFromToken, recordWin, type Env, type PlayerInfo } from "./env";
 
@@ -399,8 +399,8 @@ export class RushRoom {
       w: packWorld(this.world),
       a: [a?.ack ?? 0, b?.ack ?? 0],
       i: [
-        [((a?.input.left ? 1 : 0) | (a?.input.right ? 2 : 0) | (a?.input.jump ? 4 : 0) | (a?.input.anchor ? 8 : 0)), a?.input.jp ?? 0],
-        [((b?.input.left ? 1 : 0) | (b?.input.right ? 2 : 0) | (b?.input.jump ? 4 : 0) | (b?.input.anchor ? 8 : 0)), b?.input.jp ?? 0],
+        a ? encodeInput(a.input) : [0, 0],
+        b ? encodeInput(b.input) : [0, 0],
       ],
     };
     this.broadcast(msg);

@@ -15,7 +15,7 @@ import { Voice } from "../lib/voice";
 import { DEMO } from "../lib/supabase";
 import { markDemoRushWin } from "../lib/demo";
 import { RUSH_SKINS, cleanSkin, type RoomStatus, type RushSkin, type SeatView } from "../../shared/rush/protocol";
-import { inExitNow, type World } from "../../shared/rush/sim";
+import { TILE, inExitNow, type World } from "../../shared/rush/sim";
 import { STAGES, STAGE_INFO, randomRun } from "../../shared/rush/stage";
 
 // ── little helpers ─────────────────────────────────────────────────────
@@ -85,6 +85,33 @@ function useRestart(doRestart: () => void, flash: (m: string) => void) {
     return () => window.removeEventListener("keydown", on);
   }, [press]);
   return press;
+}
+
+/**
+ * One of you has been stuck well below the other near a wall for a couple of
+ * seconds: explain the pull (once per stage). `me` = your seat online, or
+ * null in practice.
+ */
+function usePullHint(flash: (m: string) => void, me: () => 0 | 1 | null) {
+  const since = useRef(0);
+  const shownForLeg = useRef(-1);
+  return useCallback((w: World) => {
+    if (w.status !== "playing" || shownForLeg.current === w.leg) return;
+    const [a, b] = w.players;
+    const upper = a.y < b.y ? 0 : 1;
+    const stuck = Math.abs(a.y - b.y) >= 3 * TILE && Math.abs(a.x - b.x) < 6 * TILE && a.grounded && b.grounded;
+    since.current = stuck ? since.current + 1 : 0;
+    if (since.current < 150) return;
+    shownForLeg.current = w.leg;
+    const seat = me();
+    flash(
+      seat === null
+        ? "Stuck below? Hold toward the wall, and walk the top gecko away from the edge to pull it up 🪢"
+        : seat === upper
+          ? "Walk away from the edge to pull your partner up 🪢 (they hold toward the wall)"
+          : "Hold toward the wall: your partner walks away from the edge to pull you up 🪢"
+    );
+  }, [flash, me]);
 }
 
 /** If one of you waits in the exit for a while, remind you both need to be in it. */
@@ -225,12 +252,12 @@ function HowToPlay({ onClose }: { onClose: () => void }) {
         <ul className="keys">
           <li><kbd>A</kbd><kbd>D</kbd><span>Move</span></li>
           <li><kbd>W</kbd><kbd>Space</kbd><span>Jump</span></li>
-          <li><kbd>S</kbd><kbd>Shift</kbd><span>Anchor: become a fixed point (hold, on the ground)</span></li>
-          <li><kbd>S</kbd>+<kbd>W</kbd><span>Reel your partner in while anchored</span></li>
+
         </ul>
         <ul className="how-list">
           <li><b>You're roped together.</b> You can never get more than 7 tiles apart.</li>
           <li>Stand on your partner's head to reach high ledges. Plates hold gates open.</li>
+          <li><b>Partner stuck below a wall?</b> They hold toward the wall, you walk away from the edge: you dig in and the rope pulls them up.</li>
           <li><b>Every stage trolls you.</b> Floors drop, spikes pop, blocks lie, exits run away. One exit is a fake.</li>
           <li><b>No checkpoints.</b> One death sends you both back to the start of the stage.</li>
           <li><b>Both of you</b> must stand in the exit at the same time.</li>
@@ -386,6 +413,7 @@ function PracticeGame({ onExit }: { onExit: () => void }) {
   const [client, setClient] = useState(() => makeClient());
   const restart = useRestart(useCallback(() => client.restart(), [client]), flash);
   const exitHint = useExitHint(flash);
+  const pullHint = usePullHint(flash, useCallback(() => null, []));
 
   function makeClient() {
     return new PracticeClient(randomRun(), (e) => {
@@ -406,8 +434,9 @@ function PracticeGame({ onExit }: { onExit: () => void }) {
     }
     if (w.status === "won" && !done) setDone({ ms: Math.round((w.tick / 60) * 1000), deaths: w.deaths });
     exitHint(w);
+    pullHint(w);
     if (hud.current) hud.current.textContent = `Practice · Stage ${w.leg + 1}/${w.run.length} · ☠ ${w.deaths}`;
-  }, [done, exitHint]);
+  }, [done, exitHint, pullHint]);
 
   const level = GECKO_LEVEL;
   const skins = useMemo<[RushSkin, RushSkin]>(() => [skin, skin === "pink" ? "green" : "pink"], [skin]);
@@ -421,7 +450,7 @@ function PracticeGame({ onExit }: { onExit: () => void }) {
         <span ref={hud} className="rush-hud-text" />
         <button className="hud-btn" title="Restart this stage (R)" onClick={restart}>↻</button>
       </div>
-      <div className="rush-keys">WASD = left gecko · arrows = right gecko · S/↓ anchor · anchor + jump = reel · R = restart stage</div>
+      <div className="rush-keys">WASD = left gecko · arrows = right gecko · R = restart stage</div>
       {stageBanner && (
         <div className="rush-stage-banner" key={stageBanner.n}>
           <small>Practice · stage {stageBanner.n} of {stageBanner.of}</small>
@@ -482,6 +511,9 @@ function RushRoom({ code }: { code: string }) {
   }, []);
   const restart = useRestart(useCallback(() => client?.restart(), [client]), flash);
   const exitHint = useExitHint(flash);
+  const clientRef = useRef<RushClient | null>(null);
+  clientRef.current = client;
+  const pullHint = usePullHint(flash, useCallback(() => clientRef.current?.seat ?? null, []));
 
   const canJoin = signedIn && !!state && rushUnlocked;
 
@@ -590,11 +622,12 @@ function RushRoom({ code }: { code: string }) {
       setTimeout(() => setStageBanner(null), 3200);
     }
     exitHint(w);
+    pullHint(w);
     if (!hud.current) return;
     const s = Math.floor(w.stageTick / 60);
     const left = Math.max(0, 600 - s);
     hud.current.textContent = `Stage ${w.leg + 1}/${w.run.length} · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} · ☠ ${w.deaths}`;
-  }, [exitHint]);
+  }, [exitHint, pullHint]);
 
   const inGame = status === "countdown" || status === "playing" || ((status === "won" || status === "timeout") && client?.predicted);
   const cdLeft = Math.max(0, Math.ceil((countdownEnd - performance.now()) / 1000));
@@ -728,7 +761,7 @@ function RushRoom({ code }: { code: string }) {
             </button>
             {partner?.voice && <span className={`hud-voice ${voice && voice.level("remote") > 0.04 ? "speaking" : ""}`}>@{partner.handle}</span>}
           </div>
-          <div className="rush-keys">A/D move · W/Space jump · S/Shift anchor · anchor + jump = reel · R = restart stage</div>
+          <div className="rush-keys">A/D move · W/Space jump · R = restart stage</div>
           {status === "countdown" && <div className="rush-countdown" key={cdLeft}>{cdLeft || "GO!"}</div>}
           {paused && <div className="rush-banner">Partner disconnected. Waiting up to 60s…</div>}
           {stageBanner && status === "playing" && (

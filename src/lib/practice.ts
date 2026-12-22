@@ -49,7 +49,7 @@ export class PracticeClient implements GameClient {
   }
   swap() {
     const was = this.seat;
-    this.inputs[was] = { ...this.inputs[was], left: false, right: false, jump: false, anchor: false };
+    this.inputs[was] = { ...this.inputs[was], left: false, right: false, jump: false };
     this.seat = was === 0 ? 1 : 0;
   }
 

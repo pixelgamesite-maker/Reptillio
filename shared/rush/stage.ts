@@ -40,7 +40,7 @@ export type BotStep =
   | { k: "walk"; a: number; b: number } // P1 → a, P2 → b (together)
   | { k: "solo"; i: 0 | 1; x: number; tol?: number }
   | { k: "hop"; i: 0 | 1; jx: number; lx: number } // run right, jump at jx, land past lx
-  | { k: "climb"; c: number } // co-op climb of a 4-tile wall whose face is column c
+  | { k: "climb"; c: number; base?: number } // co-op climb of a 4-tile wall whose face is column c, from floor row `base` (15)
   | { k: "plateGate"; p: number } // plate at p, gate at p+4, far plate at p+7
   | { k: "well"; w: number } // well at w..w+1 on a plateau, gate at w+3, far plate at w+5
   | { k: "pulse"; trap: number; a: number; b: number } // wait for the pulse to switch off, then dash to a/b
@@ -174,8 +174,8 @@ class Build {
     this.fill(c, 11, c + len - 1, 14, "#");
     this.bot(...this.climbSteps(c));
   }
-  climbSteps(c: number): BotStep[] {
-    return [{ k: "climb", c }];
+  climbSteps(c: number, base = 15): BotStep[] {
+    return [{ k: "climb", c, base }];
   }
   /** On a plateau (surface row 11): a well with a plate at the bottom that holds the gate ahead. */
   well(w: number, plate: "a" | "b") {
@@ -222,6 +222,41 @@ class Build {
     this.bot({ k: "walk", a: z + 14, b: z + 15 }, ...this.climbSteps(z + 20), { k: "exit", a: z + 25.3, b: z + 26.0 });
   }
 
+  /** The Sky Ruins' ending: a two-tier tower. Climb, then climb again — the exit is at the very top. */
+  towerEnd(c: number) {
+    this.fill(c, 11, c + 13, 14, "#"); // tier 1 (surface row 11)
+    this.fill(c + 6, 7, c + 13, 10, "#"); // tier 2 (surface row 7)
+    this.fill(c + 10, 5, c + 11, 6, "E");
+    this.bot(...this.climbSteps(c), { k: "walk", a: c + 2, b: c + 3 }, ...this.climbSteps(c + 6, 11), { k: "exit", a: c + 10.3, b: c + 11.0 });
+  }
+  /**
+   * The Liar's Maze ending: the exit straight ahead is a fake. The real one
+   * floats above, reached by invisible stairs. The first step is knee-high, so
+   * you walk straight into it (touching a step makes it show).
+   */
+  secretStairs(c: number) {
+    this.trap({ kind: "invisible", tiles: R(c + 3, 14, c + 5, 14) });
+    this.trap({ kind: "invisible", tiles: R(c + 7, 12, c + 9, 12) });
+    this.fill(c + 11, 10, c + 14, 10, "#");
+    this.fill(c + 15, 6, c + 15, 10, "#"); // a backstop, so you can't overshoot the ledge
+    this.fill(c + 12, 8, c + 13, 9, "E");
+    this.fill(c + 18, 13, c + 19, 14, "X");
+    this.bot(
+      { k: "walk", a: c + 0.6, b: c + 1.4 },
+      { k: "hop", i: 1, jx: c + 1.6, lx: c + 3.5 },
+      { k: "solo", i: 1, x: c + 4.6 },
+      { k: "hop", i: 0, jx: c + 1.6, lx: c + 3.3 },
+      { k: "solo", i: 0, x: c + 3.6 },
+      { k: "hop", i: 1, jx: c + 4.8, lx: c + 7.5 },
+      { k: "solo", i: 1, x: c + 8.6 },
+      { k: "hop", i: 0, jx: c + 4.6, lx: c + 7.3 },
+      { k: "solo", i: 0, x: c + 7.6 },
+      { k: "hop", i: 1, jx: c + 8.8, lx: c + 11.5 },
+      { k: "hop", i: 0, jx: c + 8.6, lx: c + 11.3 },
+      { k: "exit", a: c + 12.3, b: c + 13.0 },
+    );
+  }
+
   done(name: string, tagline: string, spawn = { tx: 4, ty: 14 }): Stage {
     const W = this.W, H = this.H;
     const rows = this.g.map((r) => r.join(""));
@@ -258,7 +293,7 @@ function temple(): Stage {
   s.fill(107, 13, 126, 18, "#");
   s.fill(120, 11, 121, 12, "E");
   s.bot({ k: "walk", a: 77.9, b: 79.6 }, { k: "exit", a: 120.3, b: 121.0 });
-  return s.done("The Overgrown Temple", "Anchor, reel and climb — and watch the floor.");
+  return s.done("The Overgrown Temple", "Climb, pull your partner up — and watch the floor.");
 }
 
 // ── 2. The Devil's Gauntlet — nothing here is what it looks like ─────────
@@ -297,13 +332,13 @@ function ruins(): Stage {
   s.popSpikes(50, 11);
   s.fakeBridge(66);
   s.ambush(78);
-  s.runawayEnd(90);
+  s.towerEnd(90);
   return s.done("The Sky Ruins", "The higher you climb, the harder you fall.");
 }
 
 // ── 5. The Liar's Maze — every shortcut is a lie ─────────────────────────
 function maze(): Stage {
-  const s = new Build(118);
+  const s = new Build(126);
   s.spikePit(9);
   s.plateGate(19, "a");
   s.invisibleStones(33);
@@ -312,7 +347,7 @@ function maze(): Stage {
   s.popSpikes(68);
   s.ambush(78);
   s.partnerGate(90, "b");
-  s.decoyEnd(103);
+  s.secretStairs(100);
   return s.done("The Liar's Maze", "Every shortcut is a lie.");
 }
 

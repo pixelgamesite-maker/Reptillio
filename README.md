@@ -87,7 +87,7 @@ Every admin action is written to `admin_audit_logs`.
 
 A two-player co-op platformer. The players are roped together (up to 7 tiles apart). Both have to reach the exit; when they've cleared the whole run, **both** get GTD and paste their wallets in the wallet box.
 
-**Controls:** A/D or ←/→ move · W/↑/Space jump · S/↓/Shift **anchor** (become a fixed point) · **anchor + jump = reel** your partner in. On phones, on-screen buttons appear (landscape is best). Players can stand on each other's heads.
+**Controls:** A/D or ←/→ move · W/↑/Space jump. That's it. On phones: ◀ ▶ and JUMP (landscape is best). Players can stand on each other's heads. **Pulling:** if your partner is stuck 3+ tiles below you (under a wall, in a well) and holds toward you, walk away from them: you dig in and the rope reels them up over the edge.
 
 A run is **3 stages drawn at random from 5** (`STAGES_PER_RUN` in `stage.ts`), in random order, so nobody can memorise a run. **There are no checkpoints**: one death sends both players back to the start of the stage. Clear all 3 and you both win.
 
@@ -102,17 +102,19 @@ The stages are built from troll "pieces" (Level Devil style):
 | Partner trap | The plate opens the gate, then drops the floor under whoever is waiting by it |
 | Ambush | The leader trips a wire that drops the floor under a partner lagging behind |
 | Pulse tunnel | A tunnel too low to jump in; the floor spikes pulse on a timer (red slots = about to fire) |
-| Wall + well | Co-op moves: climb on your partner, anchor and reel them up; hold a plate from the bottom of a well |
+| Wall + well | Co-op moves: climb on your partner's head, then walk away from the edge to pull them up; hold a plate from the bottom of a well |
 | Runaway exit | The exit runs away up a wall the first time you approach |
 | Fake exit | The obvious exit kills you; the real one is at the bottom of the "pit" |
+| Tower | Two walls stacked: climb and pull twice; the exit is at the very top |
+| Secret stairs | The exit straight ahead is a fake; the real one floats above, up invisible steps (walk into the first one) |
 
 | Stage | Pieces |
 |---|---|
 | The Overgrown Temple | spike pit, plate gate, wall, well, pop-up spikes, final run |
 | The Devil's Gauntlet | trapdoor, pop-up spikes, fake bridge, invisible stones, partner trap, runaway exit |
 | The Pulse Mines | 3 pulse tunnels, ambush, invisible stones, partner trap, pop-up spikes, fake exit |
-| The Sky Ruins | trapdoor, pop-up spikes, wall, well, fake bridge, ambush, runaway exit |
-| The Liar's Maze | spike pit, plate gate, invisible stones, pulse tunnel, fake bridge, pop-up spikes, ambush, partner trap, fake exit |
+| The Sky Ruins | trapdoor, pop-up spikes, wall, well, fake bridge, ambush, tower |
+| The Liar's Maze | spike pit, plate gate, invisible stones, pulse tunnel, fake bridge, pop-up spikes, ambush, partner trap, secret stairs |
 
 When a player dies, both screens shake and show who fell for it ("💀 @bob killed you both"). Collapsed floors and pop-up spikes reset when you die. Revealed stones and a moved exit stay as they are.
 

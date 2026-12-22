@@ -20,7 +20,7 @@ function play(phases: Phase[], start: World, label: string) {
       if (r === "done") break;
       const inputs = r.map((c, i): Input => {
         if (c.press) jp[i]++;
-        return { left: !!c.l, right: !!c.r, jump: !!c.jump || !!c.press, anchor: !!c.anchor, jp: jp[i] };
+        return { left: !!c.l, right: !!c.r, jump: !!c.jump || !!c.press, jp: jp[i] };
       }) as [Input, Input];
       w = step(w, inputs, events);
       t += DT;
@@ -39,7 +39,7 @@ function play(phases: Phase[], start: World, label: string) {
 
 let fails = 0;
 const check = (ok: boolean, msg: string) => { console.log(`${ok ? "  ✓" : "  ✗"} ${msg}`); if (!ok) fails++; };
-const idle: Input = { left: false, right: false, jump: false, anchor: false, jp: 0 };
+const idle: Input = { left: false, right: false, jump: false, jp: 0 };
 const right: Input = { ...idle, right: true };
 const stand = (row: number) => row * TILE - PHYS.h - 0.001;
 const put = (w: World, i: number, x: number, row = 15) => { w.players[i].x = x * TILE - PHYS.w / 2; w.players[i].y = stand(row); };
@@ -69,7 +69,7 @@ console.log("\nCo-op obstacles can't be cleared alone");
   let ww = w, jp = 0, top = 99;
   for (let i = 0; i < 600; i++) {
     if (i % 40 === 0) jp++;
-    ww = step(ww, [{ ...right, jump: true, jp }, { ...idle, anchor: true }]);
+    ww = step(ww, [{ ...right, jump: true, jp }, idle]);
     top = Math.min(top, feet(ww, 0));
   }
   check(top > 11.05, `Temple wall can't be jumped alone (best feet row ${top.toFixed(2)} vs wall top 11)`);
@@ -91,11 +91,49 @@ console.log("\nCo-op obstacles can't be cleared alone");
   let ww = w, jp = 0, top = 99;
   for (let i = 0; i < 600; i++) {
     if (i % 35 === 0) jp++;
-    ww = step(ww, [{ left: i % 120 < 60, right: i % 120 >= 60, jump: true, anchor: false, jp }, { ...idle, anchor: true }]);
+    ww = step(ww, [{ left: i % 120 < 60, right: i % 120 >= 60, jump: true, jp }, idle]);
     top = Math.min(top, feet(ww, 0));
   }
-  check(top > 11.05, `can't climb out of a well without a reel (best feet row ${top.toFixed(2)})`);
+  check(top > 11.05, `can't climb out of a well without your partner pulling (best feet row ${top.toFixed(2)})`);
 }
+
+console.log("\nPulling your partner up (no anchor button)");
+{
+  // the stage from the bug report: Pulse Mines' fake-exit wall has only 5 tiles of top before the exit pit,
+  // so walking away to tighten the rope dropped you into the pit. Now you dig in at the edge and pull.
+  const w0 = newWorld([2]);
+  put(w0, 0, 98.6, 11); put(w0, 1, 97.6);
+  let w = w0, up = false, minX = 99;
+  for (let i = 0; i < 300 && !up; i++) {
+    w = step(w, [right, right]);
+    up = w.players[1].grounded && feet(w, 1) < 11.1;
+    minX = Math.max(minX, cx(w, 0));
+  }
+  check(up && minX < 100 && w.deaths === 0, `Pulse Mines wall: partner holds toward you + you walk away = pulled up at the edge (you never got past ${minX.toFixed(2)}; pit at 103)`);
+}
+{
+  // you only dig in when your partner asks (holds toward you); otherwise walking just walks
+  const w0 = newWorld([0]);
+  put(w0, 0, 48.6, 11); put(w0, 1, 47.6);
+  let w = w0;
+  for (let i = 0; i < 20; i++) w = step(w, [right, idle]);
+  check(cx(w, 0) > 49.5 && !w.players[0].anchored, "with your partner standing still, walking away just walks");
+}
+
+const RU = 3, LM = 4; // The Sky Ruins, The Liar's Maze
+check(STAGES[RU].rows[5].slice(100, 102) === "EE" && STAGES[RU].rows[7][96] === "#", "the Sky Ruins ends on top of a two-tier tower");
+{
+  const { w } = trial(LM, 115, 15, 2, () => right, 113);
+  check(w.deaths === 1, "Liar's Maze: the exit straight ahead is a fake that kills");
+}
+{
+  // walk toward the floating exit: you bump into the knee-high first step and it shows itself
+  const { w } = trial(LM, 100.5, 15, 1, () => right, 99);
+  const ii = STAGES[LM].traps.findIndex((t) => t.kind === "invisible" && t.tiles.y0 === 14);
+  check(w.traps[ii] >= 0 && w.deaths === 0 && cx(w, 0) < 103, "Liar's Maze: you walk into the first invisible step and it shows itself");
+}
+const endings = STAGES.map((s) => s.rows.map((r) => r.slice(-30)).join("\n"));
+check(new Set(endings).size === STAGES.length, "every stage has its own ending");
 
 console.log("\nNo checkpoints");
 {

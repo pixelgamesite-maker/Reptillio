@@ -5,8 +5,9 @@
  *
  * Mechanics
  *  - Two reptiles joined by a rope (max ROPE_MAX px). Slack until stretched.
- *  - ANCHOR (hold while on the ground): you become an immovable anchor.
- *  - REEL: while anchored, hold JUMP to pull your partner in.
+ *  - PULL: partner stuck below a wall or in a well? They hold toward you, you
+ *    walk AWAY from them: you dig in (you don't move) and the rope reels them
+ *    up and over the edge. No extra button — it's just walking.
  *  - You can land on your partner's head (one-way) to reach higher ledges.
  *  - Plates (a, b) hold gates (A, B) open while someone stands on them.
  *  - Spikes / falling out / a fake exit = both restart the stage (no checkpoints).
@@ -40,6 +41,7 @@ export const PHYS = {
   ropeMin: 20,
   mantle: 12, // pulled by the rope from above: hop onto a ledge whose top is within this many px of your feet
   reelSpeed: 170,
+  pullDrop: 96, // partner's feet must be this far below yours (3 tiles) before walking away pulls them
   unreelSpeed: 260,
   groundedWeight: 0.35,
   timeLimitSec: 600, // per stage
@@ -49,11 +51,10 @@ export type Input = {
   left: boolean;
   right: boolean;
   jump: boolean;
-  anchor: boolean;
   /** monotonically increasing count of jump presses — makes quick taps impossible to miss */
   jp: number;
 };
-export const NO_INPUT: Input = { left: false, right: false, jump: false, anchor: false, jp: 0 };
+export const NO_INPUT: Input = { left: false, right: false, jump: false, jp: 0 };
 
 export type Player = {
   x: number; // top-left
@@ -61,6 +62,7 @@ export type Player = {
   vx: number;
   vy: number;
   grounded: boolean;
+  /** pulling the partner up (dug in, doesn't move) */
   anchored: boolean;
   jumping: boolean;
   facing: 1 | -1;
@@ -316,12 +318,22 @@ export function step(w: World, inputs: [Input, Input], events?: SimEvent[]): Wor
       p.lastJp = inp.jp;
     }
 
-    p.anchored = p.grounded && inp.anchor;
+    // Pull: you're on the ground, your partner is well below you and holding
+    // toward you ("help me up"), and you walk away from them. A jump cancels it.
+    const dir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
+    const oin = inputs[1 - i];
+    const odir = (oin.right ? 1 : 0) - (oin.left ? 1 : 0);
+    const towards = other.x - p.x;
+    const close = Math.abs(towards) < TILE / 2;
+    p.anchored =
+      p.grounded && dir !== 0 && !(p.buffer > 0) &&
+      other.y - p.y >= (p.anchored ? 6 : PHYS.pullDrop) && // once you've started, keep pulling until they're up
+      (close || Math.sign(towards) !== dir) &&
+      (p.anchored || oin.jump || (odir !== 0 && (close || Math.sign(-towards) === odir)));
     if (p.anchored) {
       p.vx = 0;
-      p.buffer = 0; // jump while anchored = reel, not jump
+      p.facing = dir as 1 | -1;
     } else {
-      const dir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
       if (dir !== 0) {
         p.vx += dir * (p.grounded ? PHYS.accelGround : PHYS.accelAir) * DT;
         p.vx = Math.max(-PHYS.runMax, Math.min(PHYS.runMax, p.vx));
@@ -358,11 +370,12 @@ export function step(w: World, inputs: [Input, Input], events?: SimEvent[]): Wor
     }
   }
 
-  // 2. Rope length: anchored + holding jump reels in; otherwise it pays back out
-  const reeling = (ps[0].anchored && inputs[0].jump) || (ps[1].anchored && inputs[1].jump);
-  w.rope = reeling
-    ? Math.max(PHYS.ropeMin, w.rope - PHYS.reelSpeed * DT)
-    : Math.min(PHYS.ropeMax, w.rope + PHYS.unreelSpeed * DT);
+  // 2. Rope length: someone pulling reels it in (starting from how far apart you are now); otherwise it pays back out
+  const reeling = ps[0].anchored || ps[1].anchored;
+  if (reeling) {
+    const ca = center(ps[0]), cb = center(ps[1]);
+    w.rope = Math.max(PHYS.ropeMin, Math.min(w.rope, Math.hypot(cb.x - ca.x, cb.y - ca.y)) - PHYS.reelSpeed * DT);
+  } else w.rope = Math.min(PHYS.ropeMax, w.rope + PHYS.unreelSpeed * DT);
 
   // 3. Rope constraint (distance ≤ rope), position + velocity
   for (let iter = 0; iter < 2; iter++) {
@@ -481,10 +494,10 @@ export function step(w: World, inputs: [Input, Input], events?: SimEvent[]): Wor
 
 // ── network encoding (compact arrays, shared by server + client) ───────
 export function encodeInput(i: Input): [number, number] {
-  return [(i.left ? 1 : 0) | (i.right ? 2 : 0) | (i.jump ? 4 : 0) | (i.anchor ? 8 : 0), i.jp];
+  return [(i.left ? 1 : 0) | (i.right ? 2 : 0) | (i.jump ? 4 : 0), i.jp];
 }
 export function decodeInput(bits: number, jp: number): Input {
-  return { left: !!(bits & 1), right: !!(bits & 2), jump: !!(bits & 4), anchor: !!(bits & 8), jp: jp | 0 };
+  return { left: !!(bits & 1), right: !!(bits & 2), jump: !!(bits & 4), jp: jp | 0 };
 }
 
 type PackedPlayer = [number, number, number, number, number, number, number, number, number];

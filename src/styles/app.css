@@ -633,7 +633,6 @@ a.rush-card:hover { transform: translateY(-1px); }
   font-size: 1.5rem; font-weight: 900; touch-action: none; user-select: none; -webkit-user-select: none;
 }
 .tbtn-jump { width: 88px; height: 88px; font-family: var(--display); font-size: 1rem; letter-spacing: 0.06em; background: var(--green); }
-.tbtn-anchor { font-family: var(--display); font-size: 0.78rem; letter-spacing: 0.04em; background: var(--gold); align-self: flex-end; }
 .tbtn.is-held { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); filter: brightness(0.92); }
 
 /* "Turn your phone sideways" — only on touch screens held upright, in-game */

@@ -26,21 +26,20 @@ export function RushGame({ client, names, levels, skins = ["green", "pink"], onF
     const keys = new Set<string>();
     const local = !!client.local;
     const sets = [
-      { left: ["KeyA"], right: ["KeyD"], jump: ["KeyW", "Space"], anchor: ["KeyS", "ShiftLeft"] },
-      { left: ["ArrowLeft"], right: ["ArrowRight"], jump: ["ArrowUp", "Enter"], anchor: ["ArrowDown", "ShiftRight"] },
+      { left: ["KeyA"], right: ["KeyD"], jump: ["KeyW", "Space"] },
+      { left: ["ArrowLeft"], right: ["ArrowRight"], jump: ["ArrowUp", "Enter"] },
     ];
     const any = (codes: string[]) => codes.some((c) => keys.has(c));
     const apply = () => {
       if (local) {
         sets.forEach((k, i) =>
-          client.setInputFor!(i as 0 | 1, { left: any(k.left), right: any(k.right), anchor: any(k.anchor), jump: any(k.jump) })
+          client.setInputFor!(i as 0 | 1, { left: any(k.left), right: any(k.right), jump: any(k.jump) })
         );
         return;
       }
       client.setInput({
         left: any([...sets[0].left, ...sets[1].left]),
         right: any([...sets[0].right, ...sets[1].right]),
-        anchor: any([...sets[0].anchor, ...sets[1].anchor]),
         jump: any(["KeyW", "Space", "ArrowUp"]),
       });
     };
@@ -118,8 +117,8 @@ export function RushGame({ client, names, levels, skins = ["green", "pink"], onF
 }
 
 function TouchControls({ client }: { client: GameClient }) {
-  const held = useRef({ left: false, right: false, jump: false, anchor: false });
-  const bind = (key: "left" | "right" | "jump" | "anchor") => ({
+  const held = useRef({ left: false, right: false, jump: false });
+  const bind = (key: "left" | "right" | "jump") => ({
     onPointerDown: (e: React.PointerEvent) => {
       e.preventDefault();
       (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
@@ -150,7 +149,6 @@ function TouchControls({ client }: { client: GameClient }) {
         {client.local && (
           <button className="tbtn tbtn-swap" onPointerDown={(e) => { e.preventDefault(); client.swap?.(); }}>SWAP</button>
         )}
-        <button className="tbtn tbtn-anchor" {...bind("anchor")}>ANCHOR</button>
         <button className="tbtn tbtn-jump" {...bind("jump")}>JUMP</button>
       </div>
     </div>
