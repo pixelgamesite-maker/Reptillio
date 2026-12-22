@@ -114,22 +114,15 @@ await as("A", `select admin_adjust_dna($1, 2000, 'test grant')`, [ids.B]);
 ok((await sup(`select count(*)::int n from admin_audit_logs`))[0].n === 1, "admin action audited");
 await as("B", `select purchase_item('dna_capsule')`); await as("B", `select evolve()`);
 ok((await st("B")).profile.level === 3, "B reached Hunter (Level 3)");
-ok(/Win Reptile Rush/.test(await err("B", `select submit_wallet('0x1111111111111111111111111111111111111111')`)), "FCFS is off: only Rush winners can submit a wallet");
-// The FCFS mechanics still work if an admin switches FCFS back on:
-await sup(`update app_config set value = 3 where key='fcfs_level'`);
-ok(/Win Reptile Rush/.test(await err("A", `select submit_wallet('0x1111111111111111111111111111111111111111')`)), "wallet box locked below the FCFS level");
+ok(/Win Reptile Rush/.test(await err("B", `select submit_wallet('0x1111111111111111111111111111111111111111')`)), "no FCFS: Level 3 alone can't submit a wallet");
+await sup(`update app_config set value = 1 where key='fcfs_level'`);
+ok(/Win Reptile Rush/.test(await err("A", `select submit_wallet('0x1111111111111111111111111111111111111111')`)), "FCFS can't be switched back on from config");
 ok(/valid EVM/.test(await err("B", `select submit_wallet('0x123')`)), "bad address rejected");
 ok(/valid EVM/.test(await err("B", `select submit_wallet('hello')`)), "junk rejected");
-let e = null;
-s = (await as("B", `select submit_wallet(' 0xAbCdEf0123456789abcdef0123456789ABCDEF01 ') s`))[0].s;
-ok(s.allocation.tier === "fcfs" && s.allocation.number === 1 && s.wallet === "0xabcdef0123456789abcdef0123456789abcdef01", "FCFS #1 claimed at Level 3 by pasting a wallet");
-s = (await as("B", `select submit_wallet('0xabcdef0123456789abcdef0123456789abcdef02') s`))[0].s;
-ok(s.allocation.number === 1 && s.allocation.wallet === "0xabcdef0123456789abcdef0123456789abcdef02", "re-submitting changes the wallet, keeps the spot");
-s = (await as("B", `select submit_wallet('0xabcdef0123456789abcdef0123456789abcdef01') s`))[0].s;
 for (const item of ["ancient_scale", "mutation_core", "evolution_catalyst"]) { await as("B", `select purchase_item($1)`, [item]); await as("B", `select evolve()`); }
-s = (await as("B", `select submit_wallet('0xabcdef0123456789abcdef0123456789abcdef01') s`))[0].s;
-ok(s.profile.level === 6 && s.allocation.tier === "fcfs", "Apex alone does NOT give GTD");
+ok(/Win Reptile Rush/.test(await err("B", `select submit_wallet('0xabcdef0123456789abcdef0123456789abcdef01')`)), "Apex alone does NOT give a spot");
 ok(/already Apex/.test(await err("B", `select evolve()`)), "no level 7");
+let e = null;
 
 console.log("Reptile Rush");
 await as("C", `select ensure_profile(null)`);
@@ -154,20 +147,15 @@ ok(/two different/.test(e), "can't win with yourself");
 await db.exec(`reset role`);
 s = await st("B");
 ok(s.rush && s.rush.won && s.rush.partner === "playerC", "player state shows Rush win + partner");
+s = (await as("B", `select submit_wallet(' 0xAbCdEf0123456789abcdef0123456789ABCDEF01 ') s`))[0].s;
+ok(s.allocation.tier === "gtd" && s.allocation.number === 1 && s.wallet === "0xabcdef0123456789abcdef0123456789abcdef01", "Rush winner claims GTD #1 by pasting a wallet");
+s = (await as("B", `select submit_wallet('0xabcdef0123456789abcdef0123456789abcdef02') s`))[0].s;
+ok(s.allocation.number === 1 && s.allocation.wallet === "0xabcdef0123456789abcdef0123456789abcdef02", "re-submitting changes the wallet, keeps the spot");
 s = (await as("B", `select submit_wallet('0xabcdef0123456789abcdef0123456789abcdef01') s`))[0].s;
-ok(s.allocation.tier === "gtd" && s.allocation.number === 1, "Rush winner upgrades FCFS → GTD #1");
-ok((await sup(`select count(*)::int n from whitelist_allocations where tier='fcfs'`))[0].n === 0, "FCFS slot released on upgrade");
 ok(/already submitted/.test(await err("C", `select submit_wallet('0xABCDEF0123456789abcdef0123456789abcdef01')`)), "wallet can't be shared");
 s = (await as("C", `select submit_wallet('0x1111111111111111111111111111111111111111') s`))[0].s;
-ok(s.allocation.tier === "gtd" && s.allocation.number === 2, "partner claims GTD directly (no FCFS first)");
-// FCFS cap still works for non-winners
-await sup(`update app_config set value = 1 where key='fcfs_limit'`);
-await as("A", `select admin_adjust_dna($1, 300, 'test')`, [ids.A]);
-await as("A", `select purchase_item('vitality_extract')`); await as("A", `select evolve()`);
-await as("A", `select purchase_item('dna_capsule')`); await as("A", `select evolve()`);
-s = (await as("A", `select submit_wallet('0x2222222222222222222222222222222222222222') s`))[0].s;
-ok(s.allocation.tier === "fcfs", "non-winner at Level 3 gets FCFS");
-await sup(`update app_config set value = 0 where key='fcfs_limit'`);
+ok(s.allocation.tier === "gtd" && s.allocation.number === 2, "partner claims GTD #2");
+ok((await sup(`select count(*)::int n from whitelist_allocations where tier='fcfs'`))[0].n === 0, "no FCFS spots exist");
 
 console.log("Cap + campaign end");
 await sup(`update app_config set value = extract(epoch from now())::bigint - 10 where key='campaign_ends_epoch'`);

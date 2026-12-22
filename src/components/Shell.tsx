@@ -65,7 +65,7 @@ function ProfileMenu() {
             {state && (
               <div className="menu-stats menu-stats-2">
                 <div><b>{tasks.length - tasksLeft}/{tasks.length}</b><small>X tasks</small></div>
-                <div><b>{wl ? `${wl.tier.toUpperCase()} #${wl.number}` : state.rush?.won ? "Won" : "—"}</b><small>Whitelist</small></div>
+                <div><b>{wl ? `GTD #${wl.number}` : state.rush?.won ? "Won" : "—"}</b><small>Whitelist</small></div>
               </div>
             )}
             <div className="menu-actions">

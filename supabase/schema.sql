@@ -29,7 +29,7 @@ insert into app_config (key, value) values
   ('quiz_wrong_reward',        10),  -- answered but wrong (0 to disable)
   ('referral_points',          50),  -- paid when the referred player reaches Level 2
   ('referral_max_rewarded',    10),  -- referrals that pay out, per player
-  ('fcfs_level',               99),  -- FCFS off: the whitelist is GTD only, for Reptile Rush winners
+  ('fcfs_level',               99),  -- unused: the whitelist is GTD only (Reptile Rush winners)
   ('rush_min_level',            3),  -- both players need this level to play Rush
   ('fcfs_limit',             1000),  -- 0 = no cap
   ('gtd_limit',                 0),  -- 0 = no cap. GTD comes only from winning Reptile Rush.
@@ -654,10 +654,11 @@ begin
   if norm !~ '^0x[0-9a-f]{40}$' then raise exception 'That is not a valid EVM wallet address (0x followed by 40 characters)'; end if;
   if norm = '0x0000000000000000000000000000000000000000' then raise exception 'That is not a valid EVM wallet address'; end if;
 
-  if exists (select 1 from rush_wins where user_id = me) then want := 'gtd';
-  elsif p.level >= cfg('fcfs_level') then want := 'fcfs';
-  else raise exception 'Win Reptile Rush with a friend to unlock the whitelist';
+  -- One phase only: GTD, for players who cleared Reptile Rush.
+  if not exists (select 1 from rush_wins where user_id = me) then
+    raise exception 'Win Reptile Rush with a friend to unlock the whitelist';
   end if;
+  want := 'gtd';
 
   if exists (select 1 from wallets where address = norm and user_id <> me) then
     raise exception 'That wallet was already submitted by another player';

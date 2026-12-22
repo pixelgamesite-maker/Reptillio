@@ -18,7 +18,7 @@ const CONFIG: Record<string, number> = {
 const ITEMS: Item[] = [
   { key: "genesis_egg", name: "Genesis Egg", description: "Your free starting egg. Every reptile begins here.", price: 0, sort: 1, purchasable: false },
   { key: "vitality_extract", name: "Vitality Extract", description: "Physical development. Cracks the egg open.", price: 100, sort: 2, purchasable: true },
-  { key: "dna_capsule", name: "DNA Capsule", description: "Hunter form. Unlocks FCFS and Reptile Rush.", price: 150, sort: 3, purchasable: true },
+  { key: "dna_capsule", name: "DNA Capsule", description: "Hunter form.", price: 150, sort: 3, purchasable: true },
   { key: "ancient_scale", name: "Ancient Scale", description: "Armoured hide. Evolves your reptile into a Predator.", price: 250, sort: 4, purchasable: true },
   { key: "mutation_core", name: "Mutation Core", description: "Molten genetic mutation. Unlocks the Alpha form.", price: 300, sort: 5, purchasable: true },
   { key: "evolution_catalyst", name: "Evolution Catalyst", description: "The rarest resource. Triggers the final Apex transformation.", price: 400, sort: 6, purchasable: true },
@@ -174,11 +174,10 @@ export const demoApi: Api = {
     await wait(500);
     const norm = address.trim().toLowerCase();
     if (!/^0x[0-9a-f]{40}$/.test(norm)) fail("That is not a valid EVM wallet address (0x followed by 40 characters)");
-    const tier = db.rushWon ? "gtd" : db.level >= CONFIG.fcfs_level ? "fcfs" : fail("Win Reptile Rush with a friend to unlock the whitelist");
+    if (!db.rushWon) fail("Win Reptile Rush with a friend to unlock the whitelist");
     db.wallet = norm;
-    if (!db.allocation || (db.allocation.tier === "fcfs" && tier === "gtd")) {
-      db.allocation = { tier, number: tier === "gtd" ? 37 : 412, wallet: norm, claimed_at: new Date().toISOString() };
-    } else db.allocation.wallet = norm;
+    if (!db.allocation) db.allocation = { tier: "gtd", number: 37, wallet: norm, claimed_at: new Date().toISOString() };
+    else db.allocation.wallet = norm;
     save(); return state();
   },
   async leaderboard() {

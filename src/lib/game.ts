@@ -84,7 +84,7 @@ export type CampaignStats = {
 export const LEVELS = [
   { level: 1, name: "Hatchling", blurb: "A Genesis Egg, humming with potential." },
   { level: 2, name: "Juvenile", blurb: "Freshly hatched and curious." },
-  { level: 3, name: "Hunter", blurb: "Claws out. FCFS + Reptile Rush unlocked." },
+  { level: 3, name: "Hunter", blurb: "Claws out." },
   { level: 4, name: "Predator", blurb: "Sharp-dressed and literally on fire." },
   { level: 5, name: "Alpha", blurb: "Mutated. Leads the pack." },
   { level: 6, name: "Apex", blurb: "The final form. Top of the leaderboard." },

@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { shortAddr } from "../lib/game";
 import { useGame } from "../hooks/useGame";
@@ -11,8 +10,8 @@ const isAddr = (a: string) => /^0x[0-9a-fA-F]{40}$/.test(a.trim());
 
 /**
  * Whitelist: paste an EVM wallet, done. No wallet connection or signature.
- * submit_wallet() in Postgres decides the tier (GTD after a
- * Rush win), enforces any caps and keeps one wallet per player.
+ * One phase only: GTD, for players who cleared Reptile Rush. submit_wallet()
+ * in Postgres checks the win and keeps one wallet per player.
  */
 export function WhitelistModal({ onClose }: { onClose: () => void }) {
   const { state, run } = useGame();
@@ -23,13 +22,9 @@ export function WhitelistModal({ onClose }: { onClose: () => void }) {
   const [err, setErr] = useState("");
 
   if (!state) return null;
-  const lvl = state.profile.level;
-  const fcfsLvl = state.config.fcfs_level ?? 3;
-  const rushWon = !!state.rush?.won;
-  const eligible: "gtd" | "fcfs" | null = rushWon ? "gtd" : lvl >= fcfsLvl ? "fcfs" : null;
+  const eligible = !!state.rush?.won;
   const alloc = state.allocation;
-  const upgrade = alloc?.tier === "fcfs" && eligible === "gtd";
-  const showForm = eligible && (!alloc || upgrade || editing);
+  const showForm = eligible && (!alloc || editing);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -53,11 +48,7 @@ export function WhitelistModal({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const shareText = alloc
-    ? alloc.tier === "gtd"
-      ? `We cleared Reptile Rush 🦎🪢🦎 and both secured GTD on @reptiliorbh 👑\n\nGrab a partner → ${window.location.origin}/?ref=${state.profile.reptilio_id}`
-      : `My gecko evolved to Hunter 🦎 and secured an FCFS spot on @reptiliorbh 🧬\n\nEvolve yours → ${window.location.origin}/?ref=${state.profile.reptilio_id}`
-    : "";
+  const shareText = `We cleared Reptile Rush 🦎🪢🦎 and both secured GTD on @reptiliorbh 👑\n\nGrab a partner → ${window.location.origin}`;
 
   return (
     <div className="modal-scrim" onClick={(e) => e.target === e.currentTarget && !busy && onClose()}>
@@ -69,27 +60,24 @@ export function WhitelistModal({ onClose }: { onClose: () => void }) {
             <Gecko level={3} size={120} animated />
             <h2>Not yet, little one</h2>
             <p>Clear <b>Reptile Rush</b> with a friend and you both get a guaranteed (GTD) spot.</p>
-            <button className="btn btn-lg" onClick={onClose}>Keep evolving</button>
+            <button className="btn btn-lg" onClick={onClose}>Back to the game</button>
           </>
         )}
 
         {eligible && alloc && !showForm && (
           <>
             <span className="eyebrow">Whitelist</span>
-            <h2>{alloc.tier === "gtd" ? "GTD secured" : "FCFS secured"}</h2>
-            <div className={`ticket tier-${alloc.tier}`}>
+            <h2>GTD secured</h2>
+            <div className="ticket tier-gtd">
               <div className="ticket-main">
-                <small>{alloc.tier === "gtd" ? "Guaranteed" : "First come, first served"}</small>
-                <b>{alloc.tier.toUpperCase()} #{alloc.number}</b>
+                <small>Guaranteed</small>
+                <b>GTD #{alloc.number}</b>
               </div>
               <div className="ticket-wallet">
                 <small>Wallet</small>
                 <code title={alloc.wallet}>{shortAddr(alloc.wallet)}</code>
               </div>
             </div>
-            {alloc.tier === "fcfs" && (
-              <p className="muted">Want GTD? Clear <Link to="/" onClick={onClose}>Reptile Rush</Link> with a friend to upgrade this spot.</p>
-            )}
             <div className="row-actions">
               <a className="btn btn-white" href={`https://x.com/intent/tweet?text=${encodeURIComponent(shareText)}`} target="_blank" rel="noopener noreferrer">
                 <XGlyph size={14} /> Share on X
@@ -103,12 +91,9 @@ export function WhitelistModal({ onClose }: { onClose: () => void }) {
 
         {showForm && (
           <form onSubmit={submit} className="wl-form">
-            <span className="eyebrow">{eligible === "gtd" ? "Reptile Rush cleared" : `Level ${fcfsLvl} reached`}</span>
-            <h2>{editing ? "Change your wallet" : upgrade ? "Upgrade to GTD" : eligible === "gtd" ? "Claim your GTD spot" : "Claim your FCFS spot"}</h2>
-            <p className="muted">
-              Paste the EVM wallet you'll mint with. No wallet connection or signature needed.
-              {eligible === "fcfs" && !editing && " FCFS spots are numbered in the order wallets come in."}
-            </p>
+            <span className="eyebrow">Reptile Rush cleared</span>
+            <h2>{editing ? "Change your wallet" : "Claim your GTD spot"}</h2>
+            <p className="muted">Paste the EVM wallet you'll mint with. No wallet connection or signature needed.</p>
             <label className="label" htmlFor="wl-addr">Wallet address</label>
             <input
               id="wl-addr"
@@ -124,8 +109,8 @@ export function WhitelistModal({ onClose }: { onClose: () => void }) {
               autoFocus
             />
             <small className="hint">Double-check it. You can change it until the campaign ends.</small>
-            <button className={`btn btn-lg btn-block ${eligible === "gtd" ? "btn-gold" : ""}`} type="submit" disabled={busy || !addr.trim()}>
-              {busy ? "Submitting…" : editing ? "Save wallet" : `Submit for ${eligible === "gtd" ? "GTD" : "FCFS"}`}
+            <button className="btn btn-lg btn-block btn-gold" type="submit" disabled={busy || !addr.trim()}>
+              {busy ? "Submitting…" : editing ? "Save wallet" : "Submit for GTD"}
             </button>
             {editing && <button type="button" className="link-btn" onClick={() => setEditing(false)}>Cancel</button>}
           </form>

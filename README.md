@@ -1,6 +1,6 @@
 # Reptilio — Reptile Rush whitelist
 
-A gamified whitelist on Robinhood Chain. Players sign in with X and do four social tasks (follow @reptiliorbh, then like, repost and comment on the campaign post). That unlocks **Reptile Rush**, a two-player roped-together platformer. **Clearing Reptile Rush with a friend gives both players GTD**, and they paste a wallet to claim it. There is no FCFS tier.
+A gamified whitelist on Robinhood Chain. Players sign in with X and do four social tasks (follow @reptiliorbh, then like, repost and comment on the campaign post). That unlocks **Reptile Rush**, a two-player roped-together platformer. **Clearing Reptile Rush with a friend gives both players GTD**, and they paste a wallet to claim it. There is one phase only: GTD (no FCFS).
 
 The old Lab / DNA / evolution / quiz / leaderboard backend is still in `schema.sql` (harmless, unused by the site).
 
@@ -44,7 +44,6 @@ Demo mode fakes the whole backend in the browser. Skip the social tasks with `?t
 Set up with an older `schema.sql`? Run the migrations you haven't run yet, then re-run `schema.sql`:
 - `002_reptile_rush.sql`: only if you deployed before Reptile Rush existed.
 - `003_wallet_box.sql`: removes the old sign-a-message wallet functions (the wallet box replaces them).
-- `004_social_unlock.sql`: social tasks unlock Rush instead of Level 3, and FCFS is switched off.
 
 ## The gate
 
@@ -53,7 +52,7 @@ Set up with an older `schema.sql`? Run the migrations you haven't run yet, then 
 | Unlock Reptile Rush | Follow @reptiliorbh, like, repost and comment on the campaign post |
 | GTD | Clear all 3 random stages of Reptile Rush with a friend (both get GTD) |
 
-Both the game server (`rush_player().unlocked`) and the win recorder (`rush_record_win`) check that the social tasks are done. There's no GTD cap (`gtd_limit = 0`). FCFS is off (`fcfs_level = 99`); set it back to a level to bring it back.
+Both the game server (`rush_player().unlocked`) and the win recorder (`rush_record_win`) check that the social tasks are done. There's no GTD cap (`gtd_limit = 0`). There is no FCFS: `submit_wallet()` only accepts Rush winners.
 
 ## How it's protected
 
@@ -61,9 +60,9 @@ Both the game server (`rush_player().unlocked`) and the win recorder (`rush_reco
 - **DNA is a ledger.** Your balance is the sum of the ledger. A unique `(user, source, ref)` index means each task, check-in day, quiz and referral pays once.
 - **Row locks on every action**, so double-taps can't spend the same DNA twice. Purchases and evolutions are all-or-nothing.
 - **Quiz answers never reach the browser.** `quiz_questions` has no read policy. Options are shuffled per attempt, the server enforces the 60 s limit (+3 s grace) and the cooldown, and a reload resumes the same question instead of rolling a new one.
-- **Whitelist**: players paste a wallet (no connection or signature); the format is checked and a wallet can belong to only one player. It can be changed until the campaign ends. FCFS and GTD are separate pools, capped under an advisory lock. Upgrading FCFS → GTD releases the FCFS slot in the same transaction.
+- **Whitelist**: players paste a wallet (no connection or signature); the format is checked and a wallet can belong to only one player. It can be changed until the campaign ends. Only Rush winners can submit, and GTD numbers are handed out under an advisory lock so an optional cap can't be overshot.
 - **Rush wins can't be faked.** Browsers send only button presses. The game server runs the physics and records a win with the service role; players can't call `rush_record_win()`, and it re-checks both players' social tasks, ban status and the campaign window.
-- Tested against real Postgres (PGlite): `npm run test:db` — 61 checks.
+- Tested against real Postgres (PGlite): `npm run test:db` — 59 checks.
 
 **Known gap:** X tasks are honor-system: tapping a task opens X and ticks it. Checking follows, likes and replies needs the paid X API.
 

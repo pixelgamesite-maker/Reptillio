@@ -20,7 +20,7 @@ export type Api = {
   answerQuiz(attemptId: string, choice: number | null): Promise<QuizResult>;
   purchase(itemKey: string): Promise<GameState>;
   evolve(): Promise<{ new_level: number; state: GameState }>;
-  /** Paste-a-wallet whitelist claim (FCFS at Level 3, GTD after a Rush win). */
+  /** Paste-a-wallet whitelist claim (GTD, after a Reptile Rush win). */
   submitWallet(address: string): Promise<GameState>;
   leaderboard(limit?: number): Promise<LeaderRow[]>;
   stats(): Promise<CampaignStats>;
